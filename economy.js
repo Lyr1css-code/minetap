@@ -35,12 +35,12 @@ window.MineTapEconomy = (function () {
   ];
 
   const ROULETTE_PRIZES = [
-    { id: 'power',   label: '⚡ x2 Мощность кирки (10 мин)' },
-    { id: 'speed',   label: '🚀 x2 Пассивная добыча авто-шахт (15 мин)' },
-    { id: 'rainbow', label: '🌈 Мгновенная Радужная руда (3 блока)' },
-    { id: 'chest',   label: '💰 Сундук шахтёра' },
-    { id: 'mega',    label: '💎 Мега-буст x3 на всё (5 мин)' },
-    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла' },
+    { id: 'power',   label: '⚡ x2 Мощность кирки (10 мин)', icon: '⚡', short: 'x2 УРОН' },
+    { id: 'speed',   label: '🚀 x2 Пассивная добыча авто-шахт (15 мин)', icon: '🚀', short: 'x2 ДОХОД' },
+    { id: 'rainbow', label: '🌈 Мгновенная Радужная руда (3 блока)', icon: '🌈', short: 'РАДУГА' },
+    { id: 'chest',   label: '💰 Сундук шахтёра', icon: '📦', short: 'СУНДУК' },
+    { id: 'mega',    label: '💎 Мега-буст x3 на всё (5 мин)', icon: '💎', short: 'x3 БУСТ' },
+    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА' },
   ];
 
   // ---------- Пиксель-арт иконки (MC-стиль, сетка 16x16, crispEdges) ----------
@@ -76,6 +76,21 @@ window.MineTapEconomy = (function () {
       },
     }[kind] || null;
     if (!P) return '';
+    if (open) {
+      // Открытый сундук: поднятая крышка, тёмная чаша, проблески клада
+      return pxSVG([
+        [0, 0, 16, 2, P.lid], [0, 0, 16, 1, P.lidHi],
+        [0, 0, 1, 16, P.edge], [0, 15, 16, 1, P.edge], [15, 0, 1, 16, P.edge],
+        [1, 2, 14, 5, '#0a0614'],
+        [1, 2, 14, 1, P.lidHi], [1, 6, 14, 1, P.lidLo],
+        [4, 4, 2, 1, P.lock], [10, 4, 2, 1, P.lock], [7, 5, 2, 1, P.lock],
+        [1, 7, 14, 1, P.seam],
+        [1, 8, 14, 6, P.body], [1, 14, 14, 1, P.bodyLo],
+        [4, 1, 2, 14, P.band], [10, 1, 2, 14, P.band],
+        [4, 1, 2, 1, P.bandHi], [10, 1, 2, 1, P.bandHi],
+        [4, 13, 2, 1, P.bandLo], [10, 13, 2, 1, P.bandLo],
+      ]);
+    }
     return pxSVG([
       [0, 0, 16, 1, P.edge], [0, 15, 16, 1, P.edge], [0, 0, 1, 16, P.edge], [15, 0, 1, 16, P.edge],
       [1, 1, 14, 1, P.lidHi], [1, 2, 14, 4, P.lid], [1, 6, 14, 1, P.lidLo],
@@ -291,6 +306,144 @@ window.MineTapEconomy = (function () {
     }
   }
 
+  // ---------- Анимации: рулетка и сундуки ----------
+  function prizeIconHtml(p) {
+    if (p && p.id === 'pearls' && ctx.pearlIcon) return ctx.pearlIcon(22);
+    return (p && p.icon) || '🎁';
+  }
+
+  function rewardIconHtml(reward) {
+    const l = (reward && reward.label) || '';
+    if (l.indexOf('🟣') >= 0 || l.indexOf('пёрл') >= 0 || l.indexOf('Пёрл') >= 0) {
+      return ctx.pearlIcon ? ctx.pearlIcon(38) : '🟣';
+    }
+    if (l.indexOf('уст') >= 0) return '⚡';           // Буст / Мега-буст
+    if (l.indexOf('Фрагмент') >= 0) return '🎴';
+    const ore = ctx.curLeague && ctx.curLeague().ore;
+    return ore ? '<img src="' + ore + '" alt="" style="width:42px;height:42px">' : '💰';
+  }
+
+  // Лента призов: ~38 случайных карт, стоп ровно на выпавшем призе.
+  // Promise резолвится по клику «ЗАБРАТЬ» / клику по фону.
+  function playRouletteAnim(prizeId) {
+    return new Promise((resolve) => {
+      const def = ROULETTE_PRIZES.find((p) => p.id === prizeId) || ROULETTE_PRIZES[0];
+      const CARD_W = 96, STEP = 106;
+      const seq = [];
+      for (let i = 0; i < 38; i++) seq.push(ROULETTE_PRIZES[Math.floor(Math.random() * ROULETTE_PRIZES.length)]);
+      seq.push(def);
+
+      const overlay = document.createElement('div');
+      overlay.className = 'anim-overlay';
+      let cards = '';
+      seq.forEach((p, i) => {
+        cards += '<div class="rx-card' + (i === seq.length - 1 ? ' rx-win' : '') + '">' +
+          '<div class="rx-ico">' + prizeIconHtml(p) + '</div>' +
+          '<div class="rx-name">' + esc(p.short || p.label) + '</div></div>';
+      });
+      overlay.innerHTML =
+        '<div class="rx-pointer"></div>' +
+        '<div class="rx-window"><div class="rx-tape">' + cards + '</div></div>' +
+        '<div class="rx-result hidden">' +
+          '<div class="rx-ico-big">' + prizeIconHtml(def) + '</div>' +
+          '<div class="rx-label">' + esc(def.label) + '</div>' +
+          '<button class="btn btn-primary" id="rxClaim">ЗАБРАТЬ</button>' +
+        '</div>';
+      document.body.appendChild(overlay);
+
+      const tape = overlay.querySelector('.rx-tape');
+      const winCard = overlay.querySelector('.rx-win');
+      const result = overlay.querySelector('.rx-result');
+
+      requestAnimationFrame(() => {
+        const winW = overlay.querySelector('.rx-window').clientWidth;
+        const targetCenter = (seq.length - 1) * STEP + CARD_W / 2;
+        const offset = winW / 2 - targetCenter;
+        tape.style.transition = 'transform 3.3s cubic-bezier(0.12, 0.85, 0.2, 1)';
+        tape.style.transform = 'translateX(' + offset + 'px)';
+      });
+
+      setTimeout(() => {
+        if (winCard) winCard.classList.add('rx-win-on');
+        result.classList.remove('hidden');
+        if (ctx.haptic) ctx.haptic('success');
+      }, 3450);
+
+      const done = () => { overlay.remove(); resolve(); };
+      overlay.querySelector('#rxClaim').addEventListener('click', done);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) done(); });
+    });
+  }
+
+  const CRATE_PX_COLORS = {
+    wood:      ['#ffd24a', '#b57e42', '#e2eaf0', '#ff9d5c'],
+    obsidian:  ['#5ff5ff', '#bffcff', '#ff6bd8', '#ffd24a'],
+    netherite: ['#e2d2ff', '#b39ae0', '#ffd24a', '#5ff5ff'],
+  };
+
+  function spawnChestParticles(host, art, n) {
+    const colors = CRATE_PX_COLORS[art] || CRATE_PX_COLORS.wood;
+    const cx = host.clientWidth / 2, cy = host.clientHeight * 0.42;
+    for (let i = 0; i < (n || 12); i++) {
+      const p = document.createElement('div');
+      p.className = 'chest-px';
+      const s = 4 + Math.floor(Math.random() * 5);
+      p.style.width = s + 'px'; p.style.height = s + 'px';
+      p.style.background = colors[i % colors.length];
+      p.style.left = cx + 'px'; p.style.top = cy + 'px';
+      host.appendChild(p);
+      const dx = (Math.random() - 0.5) * 160;
+      const dy = -40 - Math.random() * 90;
+      p.animate([
+        { transform: 'translate(0,0)', opacity: 1 },
+        { transform: 'translate(' + dx + 'px,' + (dy + 70) + 'px)', opacity: 0 },
+      ], { duration: 600 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => p.remove();
+    }
+  }
+
+  // Сцена открытия: тряска 1.1с → крышка открывается, частицы, карта награды.
+  // onReveal вызывается в момент выпадения — там начисляется награда.
+  function playCrateAnim(crate, reward, onReveal) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'anim-overlay';
+      overlay.innerHTML =
+        '<div class="chest-scene">' +
+          '<div class="chest-glow"></div>' +
+          '<div class="chest-box" id="chestBox">' + chestIcon(crate.art, false) + '</div>' +
+          '<div class="chest-reward hidden" id="chestReward">' +
+            '<div class="cr-ico">' + rewardIconHtml(reward) + '</div>' +
+            '<div class="cr-name">' + esc(reward.label) + '</div>' +
+            '<div class="cr-sub">из ' + esc(crate.name) + '</div>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+
+      const scene = overlay.querySelector('.chest-scene');
+      const box = overlay.querySelector('#chestBox');
+      const rw = overlay.querySelector('#chestReward');
+      const glow = overlay.querySelector('.chest-glow');
+
+      spawnChestParticles(scene, crate.art, 8);
+      setTimeout(() => box.classList.add('shake'), 40);
+
+      setTimeout(() => {
+        box.classList.remove('shake');
+        box.classList.add('opened');
+        box.innerHTML = chestIcon(crate.art, true);
+        spawnChestParticles(scene, crate.art, 18);
+        if (glow) glow.classList.add('on');
+        rw.classList.remove('hidden');
+        if (onReveal) onReveal();
+        if (ctx.haptic) ctx.haptic('success');
+      }, 1180);
+
+      const close = () => { overlay.remove(); resolve(); };
+      setTimeout(close, 1180 + 2100);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    });
+  }
+
   // ---------- Рулетка за 🟣 ----------
   let rouletteBusy = false;
   async function spinRoulette(btn) {
@@ -311,6 +464,8 @@ window.MineTapEconomy = (function () {
         prize = ROULETTE_PRIZES[Math.floor(Math.random() * ROULETTE_PRIZES.length)].id;
       }
       ctx.state.pearls -= 1;
+      ctx.save(); // пёрл списан сразу — анимация только показывает результат
+      await playRouletteAnim(prize); // ждём «ЗАБРАТЬ»
       applyRoulettePrize(prize);
       ctx.logLocalTx('roulette', 'Рулетка пёрлов: ' + prize, 0);
       haptic('success');
@@ -361,7 +516,20 @@ window.MineTapEconomy = (function () {
       const res = await ctx.spendBalance(crate.cost, 'Открытие: ' + crate.name);
       if (!res.ok) { toast(res.error === 'Недостаточно ресурсов' ? 'Недостаточно руды!' : (res.error || 'Не удалось открыть')); return; }
       const reward = rollCrate(crate.id);
-      applyCrateReward(crate.id, reward);
+      // Сцена открытия ~3.3с; награда начисляется в момент выпадения (onReveal)
+      let revealed = false;
+      await playCrateAnim(crate, reward, () => {
+        revealed = true;
+        applyCrateReward(crate.id, reward);
+        ctx.save();
+        if (ctx.dbUpsert) ctx.dbUpsert(); // баланс/пёрлы/бусты сразу в Supabase
+        ctx.renderAll();
+      });
+      if (!revealed) { // страховка: сцена прервана до выпадения
+        applyCrateReward(crate.id, reward);
+        ctx.save();
+        if (ctx.dbUpsert) ctx.dbUpsert();
+      }
       ctx.logLocalTx('crate', 'Сундук: ' + crate.name + ' → ' + reward.label, -crate.cost);
       haptic('success');
       ctx.save();
