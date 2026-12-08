@@ -21,6 +21,7 @@ window.MineTapMechanics = (function () {
   const rainbow = { active: false, endsAt: 0, blocksLeft: 0, nextAt: 0, timerInt: 0 };
   const els = {};
   let hitCount = 0;
+  let autoNextAt = 0; // следующий авто-удар при активном бусте «Авто-удар»
   let lastCrit = false;
   let lastBoostRender = 0;
   let lastLeagueIdx = -1;
@@ -139,6 +140,7 @@ window.MineTapMechanics = (function () {
     const boosts = ctx.getBoosts ? ctx.getBoosts() : {};
     let dmg = pickDmg() * sharp * beacon;
     if (boosts.power) dmg *= 2;
+    if (boosts.crit) dmg *= 2;   // 💥 Крит-удар x2 из рулетки/сундуков
     if (rainbow.active) dmg *= 1.5;
     const blast = (st.enchants && st.enchants.blast) || 0;
     lastCrit = blast > 0 && hitCount > 0 && hitCount % 10 === 0;
@@ -156,6 +158,8 @@ window.MineTapMechanics = (function () {
 
     const boosts = ctx.getBoosts ? ctx.getBoosts() : {};
     if (boosts.all) r *= 3;                   // Мега-буст x3
+    if (boosts.ore3) r *= 3;                  // 🟠 x3 Руда
+    else if (boosts.ore2) r *= 2;             // 🟡 x2 Руда
     const rainbowMult = rainbow.active ? 3 : 1; // Радужная руда x3, иначе строго x1
     r *= rainbowMult;
     const luck = (st.enchants && st.enchants.luck) || 0;
@@ -436,6 +440,10 @@ window.MineTapMechanics = (function () {
     if (boosts.power && boosts.power > now) chips.push(['⚡', 'x2 Урон', boosts.power]);
     if (boosts.speed && boosts.speed > now) chips.push(['🚀', 'x2 Доход', boosts.speed]);
     if (boosts.all && boosts.all > now) chips.push(['💎', 'x3 Всё', boosts.all]);
+    if (boosts.ore2 && boosts.ore2 > now) chips.push(['🟡', 'x2 Руда', boosts.ore2]);
+    if (boosts.ore3 && boosts.ore3 > now) chips.push(['🟠', 'x3 Руда', boosts.ore3]);
+    if (boosts.auto && boosts.auto > now) chips.push(['🤖', 'Авто-удар', boosts.auto]);
+    if (boosts.crit && boosts.crit > now) chips.push(['💥', 'x2 Крит', boosts.crit]);
     if (!chips.length) { els.boostsBar.innerHTML = ''; els.boostsBar.classList.add('hidden'); return; }
     els.boostsBar.classList.remove('hidden');
     els.boostsBar.innerHTML = chips.map(c =>
@@ -446,6 +454,18 @@ window.MineTapMechanics = (function () {
   function fmtLeft(ms) {
     const s = Math.max(0, Math.ceil(ms / 1000));
     return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  // Мгновенный добив текущего блока с полной наградой (приз «Добивание»)
+  function instantKillBlock() {
+    if (!ctx) return;
+    ensureBlock();
+    const st = ctx.state;
+    if (st.block.dead) return;
+    const r = els.oreBlock ? els.oreBlock.getBoundingClientRect() : null;
+    const cx = r ? r.left + r.width / 2 : window.innerWidth / 2;
+    const cy = r ? r.top + r.height / 2 : window.innerHeight / 2;
+    onBreak(cx, cy);
   }
 
   // ---------- Тик (вызывается из gameLoop app.js) ----------
@@ -468,6 +488,18 @@ window.MineTapMechanics = (function () {
       // Страховка: интервал tickRainbowUI — основной драйвер, здесь только
       // гарантированное завершение, если интервал по какой-то причине не тикал
       if (now >= rainbow.endsAt || rainbow.blocksLeft <= 0) endRainbowMode();
+    }
+
+    // Авто-удар ⚡ из призов: бьёт блок каждые ~0.4с, пока активен буст
+    const bst = ctx.getBoosts ? ctx.getBoosts() : {};
+    if (bst.auto && now >= autoNextAt) {
+      const L2 = ctx.league();
+      if ((ctx.state.pickaxeTier || 1) >= L2.pickTier) {
+        autoNextAt = now + 400;
+        hitBlock({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
+      } else {
+        autoNextAt = now + 1000; // кирка слабая — не спамим тостами
+      }
     }
 
     if (now - lastBoostRender > 500) {
@@ -570,6 +602,7 @@ window.MineTapMechanics = (function () {
     tick: tick,
     refresh: refresh,
     requestRainbowBlocks: requestRainbowBlocks,
+    instantKillBlock: instantKillBlock,
     isRainbowActive: function () { return rainbow.active; },
     PICK_NAMES: PICK_NAMES,
   };

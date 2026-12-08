@@ -157,7 +157,8 @@
     pearls: 0,                         // 🟣 Эндер-пёрлы
     netherStars: 0,                    // ⭐ Звёзды Нижнего мира (престиж)
     quests: { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
-    boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
+    boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0,
+              ore2Until: 0, ore3Until: 0, autoUntil: 0, critUntil: 0 },
     block: null,                       // {hp,maxHp,leagueIdx} — текущее ломаемое
     boss: { hp: 10000000, myDamage: 0 },
   };
@@ -384,6 +385,10 @@
       speed: b.speedUntil > now ? b.speedUntil : 0,
       all: b.allUntil > now ? b.allUntil : 0,
       rainbowBlocks: b.rainbowBlocks || 0,
+      ore2: b.ore2Until > now ? b.ore2Until : 0,
+      ore3: b.ore3Until > now ? b.ore3Until : 0,
+      auto: b.autoUntil > now ? b.autoUntil : 0,
+      crit: b.critUntil > now ? b.critUntil : 0,
     };
   }
   function applyBoost(kind, minutes) {
@@ -395,6 +400,11 @@
   function tapPower() { return PICKAXE_DMG[state.pickaxeTier || 1] || 1; } // урон кирки по её тиру
 
   function starMult() { return 1 + 0.5 * (state.netherStars || 0); }
+  // Бусты «x2/x3 Руда» из рулетки и сундуков: сильнейший активный выигрывает
+  function oreMult() {
+    const b = getBoosts();
+    return b.ore3 ? 3 : (b.ore2 ? 2 : 1);
+  }
 
   function passivePerSec() {
     let sum = 0;
@@ -404,7 +414,7 @@
     const boosts = getBoosts();
     if (boosts.speed) sum *= 2;
     if (boosts.all) sum *= 3;
-    return sum * starMult();
+    return sum * starMult() * oreMult();
   }
   function passivePerHour() { return passivePerSec() * 3600; }
 
@@ -413,7 +423,7 @@
     const L = curLeague();
     let r = L.blockReward * L.pickMult;
     r *= 1 + 0.15 * upgradeLevel('beacon');
-    r *= starMult();
+    r *= starMult() * oreMult();
     return Math.floor(r);
   }
 
@@ -578,6 +588,10 @@
         power: state.boosts.powerUntil || 0,
         speed: state.boosts.speedUntil || 0,
         all: state.boosts.allUntil || 0,
+        ore2: state.boosts.ore2Until || 0,
+        ore3: state.boosts.ore3Until || 0,
+        auto: state.boosts.autoUntil || 0,
+        crit: state.boosts.critUntil || 0,
       },
     };
   }
@@ -721,6 +735,10 @@
         state.boosts.powerUntil = data.active_boosts.power || 0;
         state.boosts.speedUntil = data.active_boosts.speed || 0;
         state.boosts.allUntil = data.active_boosts.all || 0;
+        state.boosts.ore2Until = data.active_boosts.ore2 || 0;
+        state.boosts.ore3Until = data.active_boosts.ore3 || 0;
+        state.boosts.autoUntil = data.active_boosts.auto || 0;
+        state.boosts.critUntil = data.active_boosts.crit || 0;
       }
     } catch (e) { console.warn('[supabase] init failed', e); }
   }
@@ -755,7 +773,8 @@
           pearls: data.pearls || 0,
           netherStars: data.netherStars || 0,
           quests: data.quests || { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
-          boosts: data.boosts || { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
+          boosts: data.boosts || { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0,
+                                   ore2Until: 0, ore3Until: 0, autoUntil: 0, critUntil: 0 },
           // Блок не восстанавливаем «мёртвым» — dead:true в сейве навсегда блокировал удары
           block: (data.block && data.block.dead !== true && data.block.hp > 0 &&
             isFinite(data.block.hp) && isFinite(data.block.maxHp) && data.block.maxHp > 0)

@@ -1160,6 +1160,16 @@ body::before {
   transition: transform .2s steps(3), box-shadow .2s, border-color .2s;
   position: relative; z-index: 2;
 }
+.rx-jack {
+  border-color: #b46bff !important;
+  background: linear-gradient(160deg, #241a3d 0%, #3a1f5c 50%, #1d1030 100%) !important;
+  box-shadow: 0 0 14px rgba(180, 107, 255, 0.55), inset 0 0 10px rgba(255,210,74,.18) !important;
+}
+.rx-jack .rx-name { color: #ffd24a; }
+.rx-jack-label {
+  color: #ffd24a !important;
+  text-shadow: 0 0 12px rgba(255, 210, 74, 0.9), 0 0 26px rgba(180, 107, 255, 0.7) !important;
+}
 .rx-result {
   margin-top: 20px;
   background: var(--panel2);
