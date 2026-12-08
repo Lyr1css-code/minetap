@@ -18,7 +18,7 @@ window.MineTapMechanics = (function () {
   const RAINBOW_DURATION_MS = 20000;
   const RAINBOW_BLOCKS = 3;
 
-  const rainbow = { active: false, endsAt: 0, blocksLeft: 0, nextAt: 0 };
+  const rainbow = { active: false, endsAt: 0, blocksLeft: 0, nextAt: 0, timerInt: 0 };
   const els = {};
   let hitCount = 0;
   let lastCrit = false;
@@ -319,7 +319,8 @@ window.MineTapMechanics = (function () {
     // Радужная руда: счётчик сломанных блоков
     if (rainbow.active) {
       rainbow.blocksLeft--;
-      if (rainbow.blocksLeft <= 0) endRainbow();
+      updateRainbowTimer(); // мгновенное обновление счётчика блоков в DOM
+      if (rainbow.blocksLeft <= 0) endRainbowMode();
     }
 
     // Анимация раскола и новый блок
@@ -368,11 +369,15 @@ window.MineTapMechanics = (function () {
   }
 
   // ---------- Радужная руда ----------
+  // Единая точка входа: активирует режим, запоминает конец по Date.now(),
+  // запускает интервальный UI-тик (250мс) — не зависит от rAF/gameLoop
   function startRainbow(now, durationMs, blocks) {
     rainbow.active = true;
-    rainbow.endsAt = now + (durationMs || RAINBOW_DURATION_MS);
+    rainbow.endsAt = Date.now() + (durationMs || RAINBOW_DURATION_MS);
     rainbow.blocksLeft = blocks || RAINBOW_BLOCKS;
     rainbow.nextAt = 0;
+    if (rainbow.timerInt) clearInterval(rainbow.timerInt);
+    rainbow.timerInt = setInterval(tickRainbowUI, 250);
     if (els.oreImg) els.oreImg.classList.add('rainbow-ore');
     if (els.rainbowTimer) els.rainbowTimer.classList.remove('hidden');
     updateRainbowTimer();
@@ -380,13 +385,26 @@ window.MineTapMechanics = (function () {
     if (ctx.haptic) ctx.haptic('success');
   }
 
-  function endRainbow() {
+  // Единственная функция завершения: сброс флага/множителя (x3 исчезает вместе
+  // с active), остановка интервала, скрытие плашки, обычный вид блока
+  function endRainbowMode() {
+    if (rainbow.timerInt) { clearInterval(rainbow.timerInt); rainbow.timerInt = 0; }
     rainbow.active = false;
     rainbow.blocksLeft = 0;
     rainbow.endsAt = 0;
     rainbow.nextAt = Date.now() + rand(RAINBOW_MIN_MS, RAINBOW_MAX_MS);
     if (els.oreImg) els.oreImg.classList.remove('rainbow-ore');
     if (els.rainbowTimer) els.rainbowTimer.classList.add('hidden');
+  }
+
+  // Интервальный тик UI: обновляет текст и завершает режим по времени/блокам
+  function tickRainbowUI() {
+    if (!rainbow.active) return;
+    if (Date.now() >= rainbow.endsAt || rainbow.blocksLeft <= 0) {
+      endRainbowMode();
+      return;
+    }
+    updateRainbowTimer();
   }
 
   function updateRainbowTimer() {
@@ -397,14 +415,13 @@ window.MineTapMechanics = (function () {
 
   // Приз рулетки/кейса: мгновенная радужная руда на N блоков
   function requestRainbowBlocks(n) {
-    const now = Date.now();
     if (rainbow.active) {
       rainbow.blocksLeft += n || RAINBOW_BLOCKS;
-      rainbow.endsAt = Math.max(rainbow.endsAt, now + 60000);
+      rainbow.endsAt = Math.max(rainbow.endsAt, Date.now() + 60000);
+      updateRainbowTimer();
     } else {
-      startRainbow(now, 60000, n || RAINBOW_BLOCKS);
+      startRainbow(Date.now(), 60000, n || RAINBOW_BLOCKS);
     }
-    updateRainbowTimer();
   }
 
   // ---------- Бусты над блоком ----------
@@ -444,8 +461,9 @@ window.MineTapMechanics = (function () {
         startRainbow(now);
       }
     } else {
-      if (now >= rainbow.endsAt || rainbow.blocksLeft <= 0) endRainbow();
-      else if (els.rainbowTimer && now % 500 < 20) updateRainbowTimer();
+      // Страховка: интервал tickRainbowUI — основной драйвер, здесь только
+      // гарантированное завершение, если интервал по какой-то причине не тикал
+      if (now >= rainbow.endsAt || rainbow.blocksLeft <= 0) endRainbowMode();
     }
 
     if (now - lastBoostRender > 500) {

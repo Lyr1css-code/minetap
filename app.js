@@ -1665,7 +1665,12 @@
 
     renderHeader();
 
-    if (window.MineTapMechanics) MineTapMechanics.tick(dt, now);
+    // try/catch: исключение в mechanics не должно убивать rAF-цикл навсегда
+    // (иначе таймеры/рендер замерзают до перезагрузки)
+    if (window.MineTapMechanics) {
+      try { MineTapMechanics.tick(dt, now); }
+      catch (e) { console.warn('[mechanics] tick:', e); }
+    }
 
     if (now - lastSave > 5000) {
       lastSave = now;
