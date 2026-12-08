@@ -467,7 +467,12 @@ window.MineTapEconomy = (function () {
       ctx.save(); // пёрл списан сразу — анимация только показывает результат
       await playRouletteAnim(prize); // ждём «ЗАБРАТЬ»
       applyRoulettePrize(prize);
-      ctx.logLocalTx('roulette', 'Рулетка пёрлов: ' + prize, 0);
+      const oreAmt = prize === 'chest'
+        ? Math.floor(ctx.curLeague().blockReward * ctx.curLeague().pickMult * 20)
+        : 0;
+      const txTitle = 'Рулетка: ' + rouletteLabel(prize);
+      ctx.logLocalTx('roulette', txTitle, oreAmt);
+      if (ctx.logRemoteTx) ctx.logRemoteTx('roulette', txTitle, oreAmt);
       haptic('success');
       ctx.save();
       if (ctx.dbUpsert) ctx.dbUpsert();
@@ -530,7 +535,9 @@ window.MineTapEconomy = (function () {
         ctx.save();
         if (ctx.dbUpsert) ctx.dbUpsert();
       }
-      ctx.logLocalTx('crate', 'Сундук: ' + crate.name + ' → ' + reward.label, -crate.cost);
+      const txTitle = 'Сундук: ' + reward.label;
+      ctx.logLocalTx('crate', txTitle, reward.amount || 0);
+      if (ctx.logRemoteTx) ctx.logRemoteTx('crate', txTitle, reward.amount || 0);
       haptic('success');
       ctx.save();
       if (ctx.dbUpsert) ctx.dbUpsert();
@@ -547,19 +554,19 @@ window.MineTapEconomy = (function () {
     const L = ctx.curLeague();
     const bag = Math.floor(L.blockReward * L.pickMult * (40 + Math.random() * 60));
     if (id === 'bronze') {
-      if (r < 0.15) return { label: '1 🟣 Эндер-пёрл', apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 1; } };
-      if (r < 0.40) return { label: 'Буст x2 на 10 мин', apply: () => { ctx.state.boosts = ctx.state.boosts || {}; ctx.state.boosts.powerUntil = Date.now() + 10 * 60000; } };
-      return { label: 'Мешок руды +' + ctx.fmt(bag), apply: () => ctx.earnOre(bag) };
+      if (r < 0.15) return { label: '1 🟣 Эндер-пёрл', amount: 0, apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 1; } };
+      if (r < 0.40) return { label: 'Буст x2 на 10 мин', amount: 0, apply: () => { ctx.state.boosts = ctx.state.boosts || {}; ctx.state.boosts.powerUntil = Date.now() + 10 * 60000; } };
+      return { label: 'Мешок руды +' + ctx.fmt(bag), amount: bag, apply: () => ctx.earnOre(bag) };
     }
     if (id === 'diamond') {
-      if (r < 0.30) { const n = 2 + Math.floor(Math.random() * 2); return { label: n + ' 🟣 Эндер-пёрла', apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + n; } }; }
-      if (r < 0.55) return { label: 'Мега-буст x3 на 5 мин', apply: () => { ctx.state.boosts = ctx.state.boosts || {}; ctx.state.boosts.allUntil = Date.now() + 5 * 60000; } };
-      return { label: 'Мешок руды +' + ctx.fmt(bag * 3), apply: () => ctx.earnOre(bag * 3) };
+      if (r < 0.30) { const n = 2 + Math.floor(Math.random() * 2); return { label: n + ' 🟣 Эндер-пёрла', amount: 0, apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + n; } }; }
+      if (r < 0.55) return { label: 'Мега-буст x3 на 5 мин', amount: 0, apply: () => { ctx.state.boosts = ctx.state.boosts || {}; ctx.state.boosts.allUntil = Date.now() + 5 * 60000; } };
+      return { label: 'Мешок руды +' + ctx.fmt(bag * 3), amount: bag * 3, apply: () => ctx.earnOre(bag * 3) };
     }
     // netherite
-    if (r < 0.30) return { label: '5 🟣 Эндер-пёрлов', apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 5; } };
-    if (r < 0.60) return { label: 'Фрагмент скина (3 🟣)', apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 3; } };
-    return { label: 'Крупный куш +' + ctx.fmt(bag * 8), apply: () => ctx.earnOre(bag * 8) };
+    if (r < 0.30) return { label: '5 🟣 Эндер-пёрлов', amount: 0, apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 5; } };
+    if (r < 0.60) return { label: 'Фрагмент скина (3 🟣)', amount: 0, apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + 3; } };
+    return { label: 'Крупный куш +' + ctx.fmt(bag * 8), amount: bag * 8, apply: () => ctx.earnOre(bag * 8) };
   }
 
   function applyCrateReward(id, reward) { if (reward && reward.apply) reward.apply(); }

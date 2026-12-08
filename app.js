@@ -640,6 +640,13 @@
   function dbUpsertKeepalive() {
     save();
     if (!sb || tgId == null) return;
+    // Не шлём абсолютные balance/ender_pearls из локального кэша:
+    // руда синхронизируется через sync_ore_delta/дельту dbUpsert,
+    // пёрлы — через RPC/покупки. Иначе keepalive может затереть
+    // свежие серверные начисления (переводы, чеки, рефералка) старым снимком.
+    const kp = playerPayload();
+    delete kp.balance;
+    delete kp.ender_pearls;
     try {
       fetch(SUPABASE_URL + '/rest/v1/players?on_conflict=tg_id', {
         method: 'POST',
@@ -649,13 +656,11 @@
           'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
           'Prefer': 'resolution=merge-duplicates',
         },
-        body: JSON.stringify(playerPayload()),
+        body: JSON.stringify(kp),
         keepalive: true,
       }).catch(() => {});
-      // Keepalive пишет АБСОЛЮТНЫЙ баланс (включая pendingOreDelta) — считаем
-      // запись успешной, иначе следующий dbUpsert учтёт ту же руду дважды
-      serverBalance = Math.floor(state.balance);
-      pendingOreDelta = 0;
+      // Баланс/пёрлы в keepalive не пишем — pendingOreDelta и serverBalance
+      // не трогаем, иначе несинхронизированная руда потеряется или учтётся дважды
     } catch (e) {}
   }
 
@@ -1295,10 +1300,34 @@
 
   function logLocalTx(type, title, amount) {
     try {
+      const entry = { type, title, amount, created_at: new Date().toISOString(), local: true };
       const list = JSON.parse(localStorage.getItem(LOCAL_HIST_KEY)) || [];
-      list.unshift({ type, title, amount, created_at: new Date().toISOString(), local: true });
+      list.unshift(entry);
       localStorage.setItem(LOCAL_HIST_KEY, JSON.stringify(list.slice(0, 100)));
+      // Мгновенно показываем запись в открытой истории, не дожидаясь loadHistory
+      if (typeof histRows !== 'undefined') histRows.unshift(entry);
     } catch (e) {}
+  }
+
+  // Удалённая запись в transactions — для событий без серверного логирования
+  // (рулетка, сундуки). Ошибка вставки не должна ломать выдачу приза.
+  async function logRemoteTx(type, title, amount) {
+    if (!sb || tgId == null) return;
+    const base = {
+      user_id: tgId, type: type,
+      amount: Math.floor(Number(amount) || 0),
+      created_at: new Date().toISOString(),
+    };
+    try {
+      let { error } = await sb.from('transactions').insert(Object.assign({ description: title }, base));
+      if (error) {
+        // Ретрай на случай, если колонка называется title, а не description
+        const r2 = await sb.from('transactions').insert(Object.assign({ title: title }, base));
+        error = r2.error;
+      }
+      if (error) console.error('[supabase] tx insert:', error.message || error);
+      else if ($('historyModal') && !$('historyModal').classList.contains('hidden')) loadHistory();
+    } catch (e) { console.error('[supabase] tx insert failed', e); }
   }
   function localHistory() {
     try { return JSON.parse(localStorage.getItem(LOCAL_HIST_KEY)) || []; } catch (e) { return []; }
@@ -1748,11 +1777,30 @@
     requestAnimationFrame(gameLoop);
   }
 
+  // При возврате во вкладку подтягиваем актуальный баланс из Supabase —
+  // серверные начисления (переводы, чеки, рефералка) важнее локального кэша.
+  // adoptServerBalance сохраняет несинхронизированную дельту поверх.
+  let lastBalRefresh = 0;
+  async function refreshBalanceFromServer() {
+    if (!sb || tgId == null) return;
+    const now = Date.now();
+    if (now - lastBalRefresh < 10000) return;
+    lastBalRefresh = now;
+    try {
+      if (pendingSpends.size) await Promise.allSettled([...pendingSpends]);
+      const { data } = await sb.from('players').select('balance').eq('tg_id', tgId).maybeSingle();
+      if (data && typeof data.balance === 'number') {
+        adoptServerBalance(data.balance);
+        renderHeader();
+      }
+    } catch (e) { /* офлайн — остаёмся на локальном балансе */ }
+  }
+
   window.addEventListener('beforeunload', dbUpsertKeepalive);
   window.addEventListener('pagehide', dbUpsertKeepalive);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) dbUpsertKeepalive();
-    else state.lastSeen = Date.now();
+    else { state.lastSeen = Date.now(); refreshBalanceFromServer(); }
   });
 
   // ---------- Старт ----------
@@ -1798,7 +1846,7 @@
     getBoosts, applyBoost, earnOre, spendBalance, adoptServerBalance, flushOreDelta,
     showToast, save, dbUpsert, renderAll, renderHeader, renderEnergy, renderLeague,
     renderUpgrades, renderTasks, renderFriends,
-    logLocalTx, escapeHtml, todayKey, dailyInfo,
+    logLocalTx, logRemoteTx, escapeHtml, todayKey, dailyInfo,
     upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult,
     tapPower,
     onBlockBroken, ensureQuestsDay, refreshReferrals,

@@ -433,9 +433,9 @@ window.MineTapMechanics = (function () {
     if (!els.boostsBar) return;
     const boosts = ctx.getBoosts ? ctx.getBoosts() : {};
     const chips = [];
-    if (boosts.power && boosts.power > now) chips.push(['⚡', 'x2 урон', boosts.power]);
-    if (boosts.speed && boosts.speed > now) chips.push(['🚀', 'x2 скорость', boosts.speed]);
-    if (boosts.all && boosts.all > now) chips.push(['💎', 'x3 всё', boosts.all]);
+    if (boosts.power && boosts.power > now) chips.push(['⚡', 'x2 Урон', boosts.power]);
+    if (boosts.speed && boosts.speed > now) chips.push(['🚀', 'x2 Доход', boosts.speed]);
+    if (boosts.all && boosts.all > now) chips.push(['💎', 'x3 Всё', boosts.all]);
     if (!chips.length) { els.boostsBar.innerHTML = ''; els.boostsBar.classList.add('hidden'); return; }
     els.boostsBar.classList.remove('hidden');
     els.boostsBar.innerHTML = chips.map(c =>
@@ -445,7 +445,7 @@ window.MineTapMechanics = (function () {
 
   function fmtLeft(ms) {
     const s = Math.max(0, Math.ceil(ms / 1000));
-    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }
 
   // ---------- Тик (вызывается из gameLoop app.js) ----------
