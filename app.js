@@ -169,6 +169,13 @@
   let serverBalance = 0;
   let spendRpcMissing = false;
 
+  // Быстрая дельта-очередь руды (тапы + пассив): уходит через RPC sync_ore_delta
+  // каждые ~300мс, чтобы баланс в БД был почти realtime. Если RPC нет —
+  // никуда не девается: dbUpsert по-прежнему пишет remote+delta как раньше.
+  let pendingOreDelta = 0;
+  let oreSyncBusy = null;
+  let syncOreMissing = false;
+
   function adoptServerBalance(newBal) {
     if (typeof newBal !== 'number' || !isFinite(newBal)) return;
     const pending = state.balance - serverBalance;
@@ -216,11 +223,50 @@
 
   function pendingDelta() { return state.balance - serverBalance; }
 
+  // Дожидается завершения текущей отправки и сливает всю накопленную дельту.
+  // При сетевой ошибке возвращает дельту обратно в очередь — руда не теряется.
+  async function flushOreDelta() {
+    if (!sb || tgId == null || syncOreMissing) return;
+    if (oreSyncBusy) { try { await oreSyncBusy; } catch (e) {} }
+    oreSyncBusy = (async () => {
+      while (pendingOreDelta >= 1) {
+        const delta = Math.floor(pendingOreDelta);
+        pendingOreDelta -= delta;
+        try {
+          const { data, error } = await sb.rpc('sync_ore_delta', {
+            p_user_id: tgId, p_delta: delta,
+          });
+          if (error) {
+            if (error.code === 'PGRST202' || /could not find|function/i.test(error.message || '')) {
+              syncOreMissing = true; // RPC не развёрнута — дальше работает dbUpsert
+              pendingOreDelta += delta;
+              break;
+            }
+            pendingOreDelta += delta; // временная ошибка — вернуть и выйти
+            break;
+          }
+          // Если RPC вернул новый баланс — принимаем его за серверную правду,
+          // иначе считаем, что сервер добавил ровно delta
+          if (data && typeof data.new_balance === 'number' && isFinite(data.new_balance)) {
+            serverBalance = data.new_balance;
+          } else {
+            serverBalance += delta;
+          }
+        } catch (e) {
+          pendingOreDelta += delta;
+          break;
+        }
+      }
+    })();
+    try { await oreSyncBusy; } finally { oreSyncBusy = null; }
+  }
+
   // Начисление руды (добыча, награды) — идёт в дельту и синкнется в БД
   function earnOre(n) {
     n = Math.floor(Number(n) || 0);
     if (n <= 0) return;
     state.balance += n;
+    if (!syncOreMissing) pendingOreDelta += n;
   }
 
   // v34: энергия удалена — удары по блоку без ограничений, шкала показывает HP блока
@@ -523,6 +569,9 @@
   async function dbUpsert() {
     if (!sb || tgId == null) return;
     try {
+      // Сначала сливаем delta-очередь руды через sync_ore_delta — тогда
+      // остаточная дельта ниже содержит только не-рудные изменения
+      try { await flushOreDelta(); } catch (e) {}
       // Читаем свежий серверный баланс и пишем его + нашу дельту.
       // Дельта = всё, что изменилось с последней успешной синхронизации
       // (добыча тапами/пассивом, локальные списания). Серверные начисления
@@ -551,7 +600,12 @@
         ({ error } = await sb.from('players').upsert(slim, { onConflict: 'tg_id' }));
       }
       if (error) console.warn('[supabase] upsert:', error.message);
-      else serverBalance = payload.balance; // в БД теперь это значение
+      else {
+        serverBalance = payload.balance; // в БД теперь это значение
+        // Upsert уже записал remote+delta (включая руду, если flush упал) —
+        // обнуляем очередь, иначе sync_ore_delta начислит её повторно
+        pendingOreDelta = 0;
+      }
     } catch (e) { console.warn('[supabase] upsert failed', e); }
   }
 
@@ -579,6 +633,10 @@
         body: JSON.stringify(playerPayload()),
         keepalive: true,
       }).catch(() => {});
+      // Keepalive пишет АБСОЛЮТНЫЙ баланс (включая pendingOreDelta) — считаем
+      // запись успешной, иначе следующий dbUpsert учтёт ту же руду дважды
+      serverBalance = Math.floor(state.balance);
+      pendingOreDelta = 0;
     } catch (e) {}
   }
 
@@ -1335,6 +1393,7 @@
     const btn = $('btnTransfer');
     btn.disabled = true;
     try {
+      try { await flushOreDelta(); } catch (e) {}
       const { data, error } = await sb.rpc('transfer_by_username', {
         p_from_id: Number(tgId),
         p_to_username: username.replace(/^@+/, '').trim(),
@@ -1434,6 +1493,7 @@
     const btn = $('btnCreateCheck');
     btn.disabled = true;
     try {
+      try { await flushOreDelta(); } catch (e) {}
       const { data, error } = await sb.rpc('create_check', {
         p_amount: amount,
         p_creator_id: Number(tgId),
@@ -1665,7 +1725,11 @@
     lastTick = now;
 
     const rate = passivePerSec();
-    if (rate > 0) state.balance += rate * dt;
+    if (rate > 0) {
+      const gain = rate * dt;
+      state.balance += gain;
+      if (!syncOreMissing) pendingOreDelta += gain; // пассив — тоже в delta-очередь
+    }
 
     renderHeader();
 
@@ -1730,7 +1794,7 @@
     state, $, fmt, LEAGUES, UPGRADES, PICKAXE_COSTS, PICKAXE_DMG, PICKAXE_NAMES,
     leagueIndex, leagueFromBalance, curLeague, curItem,
     league: curLeague, // алиас для mechanics.js
-    getBoosts, applyBoost, earnOre, spendBalance, adoptServerBalance,
+    getBoosts, applyBoost, earnOre, spendBalance, adoptServerBalance, flushOreDelta,
     showToast, save, dbUpsert, renderAll, renderHeader, renderEnergy, renderLeague,
     renderUpgrades, renderTasks, renderFriends,
     logLocalTx, escapeHtml, todayKey, dailyInfo,
@@ -1767,5 +1831,9 @@
     applyOfflineEarnings();
     renderAll();
     requestAnimationFrame(gameLoop);
+    // Delta-синк руды: каждые 300мс сливаем накопленную дельту в Supabase
+    setInterval(() => {
+      if (pendingOreDelta >= 1) flushOreDelta();
+    }, 300);
   });
 })();

@@ -362,6 +362,7 @@ window.MineTapEconomy = (function () {
     if (ctx.state.balance < (item.price || 0)) { toast('Недостаточно руды!'); return; }
     btn.disabled = true;
     try {
+      if (ctx.flushOreDelta) { try { await ctx.flushOreDelta(); } catch (e) {} }
       const { data, error } = await ctx.sb.rpc('buy_limited_item', {
         p_user_id: ctx.tgId, p_slug: item.slug,
       });
