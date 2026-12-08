@@ -961,7 +961,6 @@
       return;
     }
     state.upgrades[def.id] = lvl + 1;
-    logLocalTx('upgrade', 'Улучшение: ' + def.title + ' → ур. ' + (lvl + 1), -c);
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
     save();
     dbUpsert(); // сразу пишем уровни в БД — чтобы F5 не откатывал покупку
@@ -1375,19 +1374,69 @@
     return true;
   }
 
+  // ---------- Дедупликация истории ----------
+  // Одна операция может попасть в список дважды: локальная запись
+  // (localStorage) + серверная строка transactions (RPC spend_balance,
+  // logRemoteTx). Считаем записи дубликатами при совпадении типа, суммы
+  // и времени (±4с); заголовки сравниваем в первом проходе, а для
+  // локальных записей трат — слабое совпадение без заголовка.
+  function txTimeMs(t) {
+    const d = new Date(t.created_at);
+    return isNaN(d) ? 0 : d.getTime();
+  }
+  function normTxTitle(t) {
+    return String(txTitle(t) || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function sameTx(a, b, ignoreTitle) {
+    if (String(a.type || '') !== String(b.type || '')) return false;
+    if (Math.abs((Number(a.amount) || 0) - (Number(b.amount) || 0)) > 0.5) return false;
+    const ta = txTimeMs(a), tb = txTimeMs(b);
+    if (!ta || !tb || Math.abs(ta - tb) > 4000) return false;
+    if (ignoreTitle) return true;
+    const na = normTxTitle(a), nb = normTxTitle(b);
+    return !na || !nb || na === nb;
+  }
+  const SPEND_TX_TYPES = { upgrade: 1, crate: 1, roulette: 1, transfer_out: 1, transfer_in: 1, check_create: 1, check_claim: 1, check_cancel: 1 };
+  function dedupeTxRows(rows) {
+    const out = [];
+    for (const t of rows) {
+      let dup = false;
+      for (const k of out) {
+        if (sameTx(t, k, false)) { dup = true; break; }
+      }
+      if (!dup) out.push(t);
+    }
+    // Второй проход: локальная трата без точного совпадения заголовка
+    // с серверной строкой (сервер мог сохранить title в другом формате)
+    const res = [];
+    for (const t of out) {
+      if (t.local && SPEND_TX_TYPES[t.type]) {
+        let dup = false;
+        for (const k of res) {
+          if (!k.local && sameTx(t, k, true)) { dup = true; break; }
+        }
+        if (dup) continue;
+      }
+      res.push(t);
+    }
+    return res;
+  }
+
   async function loadHistory() {
     const list = $('txList');
     list.innerHTML = '<div class="card-desc" style="text-align:center;padding:16px">Загрузка...</div>';
-    histRows = localHistory().slice();
+    // Серверные строки — источник истины, идут первыми в дедупликации
+    let remote = [];
     if (sb && tgId != null) {
       try {
         const { data, error } = await sb.from('transactions')
           .select('*').eq('user_id', tgId)
           .order('created_at', { ascending: false }).limit(50);
         if (error) console.error('[supabase] history:', error);
-        else if (data) histRows = histRows.concat(data);
+        else if (data) remote = data;
       } catch (e) { console.error('[supabase] history failed', e); }
     }
+    histRows = dedupeTxRows(remote.concat(localHistory()));
     histRows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     renderHistory();
   }
