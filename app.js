@@ -156,7 +156,6 @@
     enchants: { luck: 0, blast: 0, magnet: 0 }, // зачарования за 🟣
     pearls: 0,                         // 🟣 Эндер-пёрлы
     netherStars: 0,                    // ⭐ Звёзды Нижнего мира (престиж)
-    ownedSkins: [],                    // лимитированные скины [{slug, serial}]
     quests: { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
     boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
     block: null,                       // {hp,maxHp,leagueIdx} — текущее ломаемое
@@ -573,7 +572,7 @@
       ore_tier: state.oreTier || 1,
       sharpness_level: upgradeLevel('sharpness'),
       enchants: state.enchants || {},
-      owned_skins: state.ownedSkins || [],
+      owned_skins: [], // лимитки удалены — затираем старые коллекции у владельцев
       quest_progress: state.quests || {},
       active_boosts: {
         power: state.boosts.powerUntil || 0,
@@ -710,7 +709,6 @@
       if (data.enchants && typeof data.enchants === 'object') {
         state.enchants = Object.assign({ luck: 0, blast: 0, magnet: 0 }, state.enchants, data.enchants);
       }
-      if (Array.isArray(data.owned_skins)) state.ownedSkins = normalizeSkins(data.owned_skins);
       if (data.quest_progress && typeof data.quest_progress === 'object') {
         state.quests = Object.assign(state.quests, data.quest_progress);
       }
@@ -733,20 +731,6 @@
     } catch (e) {}
   }
 
-  // Единый формат owned_skins: строка "slug" или объект {slug,serial} -> {slug, serial}, без дублей
-  function normalizeSkins(raw) {
-    const seen = new Set();
-    const out = [];
-    for (const s of (Array.isArray(raw) ? raw : [])) {
-      const slug = typeof s === 'string' ? s : (s && s.slug);
-      if (!slug || seen.has(slug)) continue;
-      seen.add(slug);
-      const serial = (s && typeof s === 'object' && typeof s.serial === 'number') ? s.serial : 0;
-      out.push({ slug: slug, serial: serial });
-    }
-    return out;
-  }
-
   function load() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -765,7 +749,6 @@
           enchants: data.enchants || { luck: 0, blast: 0, magnet: 0 },
           pearls: data.pearls || 0,
           netherStars: data.netherStars || 0,
-          ownedSkins: normalizeSkins(data.ownedSkins),
           quests: data.quests || { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
           boosts: data.boosts || { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
           // Блок не восстанавливаем «мёртвым» — dead:true в сейве навсегда блокировал удары
@@ -1817,7 +1800,6 @@
     renderUpgrades, renderTasks, renderFriends,
     logLocalTx, escapeHtml, todayKey, dailyInfo,
     upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult,
-    normalizeSkins,
     tapPower,
     onBlockBroken, ensureQuestsDay, refreshReferrals,
     sb, get tgId() { return tgId; }, playerName,

@@ -43,13 +43,6 @@ window.MineTapEconomy = (function () {
     { id: 'pearls',  label: '🟣 +2 Эндер-пёрла' },
   ];
 
-  const LIMITED_FALLBACK = [
-    { slug: 'obsidian_pick', name: 'Обсидиановая кирка', total: 100, price: 25000000 },
-    { slug: 'emerald_vein', name: 'Изумрудная жила',   total: 50,  price: 15000000 },
-  ];
-
-  let limitedItems = null; // кэш из limited_items
-
   // ---------- Пиксель-арт иконки (MC-стиль, сетка 16x16, crispEdges) ----------
   // parts: [x, y, w, h, color] в координатах 16x16
   function pxSVG(parts) {
@@ -92,94 +85,6 @@ window.MineTapEconomy = (function () {
       [4, 1, 2, 1, P.bandHi], [10, 1, 2, 1, P.bandHi],
       [4, 13, 2, 1, P.bandLo], [10, 13, 2, 1, P.bandLo],
       [7, 7, 2, 4, P.lock], [7, 9, 2, 1, P.key], [7, 10, 1, 1, P.key],
-    ]);
-  }
-
-  // Лимитки: артефакты в духе Minecraft, тёмный контур через base-слой
-  const PX_EDGE = '#0b0714';
-  function limitedIcon(slug) {
-    const s = String(slug || '').toLowerCase();
-    // Нейтеритовая кирка с алмазным наконечником
-    if (s.indexOf('pick') >= 0) {
-      const H = '#6b4423', HD = '#4a2d15', M = '#5fd8f0', MH = '#bffcff', MD = '#2a9ec4';
-      return pxSVG([
-        [1, 13, 2, 2, PX_EDGE], [3, 12, 1, 2, PX_EDGE], [4, 11, 1, 2, PX_EDGE], [5, 10, 1, 2, PX_EDGE],
-        [6, 9, 1, 2, PX_EDGE], [7, 8, 1, 2, PX_EDGE],
-        [2, 14, 1, 1, H], [3, 13, 1, 1, H], [4, 12, 1, 1, H], [5, 11, 1, 1, H],
-        [6, 10, 1, 1, H], [7, 9, 1, 1, H], [8, 8, 1, 1, H],
-        [8, 4, 7, 2, PX_EDGE], [9, 5, 5, 1, PX_EDGE],
-        [8, 4, 6, 2, M], [9, 4, 5, 1, MH], [8, 5, 6, 1, MD],
-        [6, 5, 2, 1, M], [14, 4, 1, 2, M], [14, 3, 1, 1, MH],
-        [7, 6, 2, 2, PX_EDGE], [8, 6, 1, 1, HD],
-      ]);
-    }
-    // Тотем бессмертия
-    if (s.indexOf('totem') >= 0) {
-      return pxSVG([
-        [4, 2, 8, 5, PX_EDGE], [5, 3, 6, 3, '#e0b040'], [6, 3, 4, 1, '#ffe08a'],
-        [5, 7, 6, 8, PX_EDGE], [6, 8, 4, 6, '#8a5a2b'], [7, 8, 2, 6, '#a9743c'],
-        [5, 14, 6, 1, '#4a2d15'],
-        [6, 9, 4, 3, '#e8c88a'], [7, 10, 1, 1, PX_EDGE], [9, 10, 1, 1, PX_EDGE],
-      ]);
-    }
-    // Звезда Незера
-    if (s.indexOf('star') >= 0 || s.indexOf('nether') >= 0) {
-      return pxSVG([
-        [6, 0, 4, 16, PX_EDGE], [7, 1, 2, 14, '#f0e0b8'],
-        [0, 6, 16, 4, PX_EDGE], [1, 7, 14, 2, '#f0e0b8'],
-        [3, 3, 2, 2, '#c8a870'], [11, 3, 2, 2, '#c8a870'],
-        [3, 11, 2, 2, '#c8a870'], [11, 11, 2, 2, '#c8a870'],
-        [7, 7, 2, 2, '#fff8e0'], [8, 5, 1, 1, '#8a6a40'], [6, 9, 1, 1, '#8a6a40'],
-      ]);
-    }
-    // Драконье яйцо
-    if (s.indexOf('egg') >= 0 || s.indexOf('dragon') >= 0) {
-      return pxSVG([
-        [6, 1, 4, 1, PX_EDGE], [5, 2, 6, 1, PX_EDGE], [4, 3, 8, 2, PX_EDGE],
-        [4, 5, 8, 6, PX_EDGE], [5, 11, 6, 1, PX_EDGE], [6, 12, 4, 1, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
-        [6, 2, 4, 1, '#1e1430'], [5, 3, 6, 1, '#1e1430'], [4, 4, 8, 1, '#241a3a'],
-        [4, 5, 8, 6, '#1a1030'], [5, 11, 6, 1, '#1a1030'],
-        [6, 4, 1, 1, '#8a5ad0'], [9, 5, 1, 1, '#b39ae0'], [5, 7, 1, 1, '#6b4a9e'],
-        [9, 8, 1, 1, '#8a5ad0'], [6, 10, 1, 1, '#b39ae0'], [8, 6, 1, 1, '#5a3a80'],
-      ]);
-    }
-    // Изумруд
-    if (s.indexOf('emerald') >= 0 || s.indexOf('green') >= 0) {
-      return pxSVG([
-        [4, 1, 8, 1, PX_EDGE], [3, 2, 10, 1, PX_EDGE], [2, 3, 12, 5, PX_EDGE],
-        [3, 8, 10, 2, PX_EDGE], [4, 10, 8, 2, PX_EDGE], [6, 12, 4, 1, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
-        [4, 2, 8, 2, '#7dffb0'], [3, 4, 10, 3, '#2fd07a'], [4, 7, 8, 1, '#1a9e52'],
-        [5, 10, 6, 1, '#127a3e'], [7, 11, 2, 1, '#0d5a2c'],
-        [5, 3, 2, 1, '#d8ffe8'],
-      ]);
-    }
-    // Радужный/эндер-кристалл
-    if (s.indexOf('crystal') >= 0 || s.indexOf('rainbow') >= 0 || s.indexOf('prism') >= 0 || s.indexOf('ender') >= 0) {
-      return pxSVG([
-        [6, 0, 4, 1, PX_EDGE], [5, 1, 6, 2, PX_EDGE], [4, 3, 8, 2, PX_EDGE],
-        [5, 5, 6, 2, PX_EDGE], [6, 7, 4, 6, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
-        [9, 4, 3, 1, PX_EDGE], [10, 5, 2, 4, PX_EDGE], [11, 9, 1, 3, PX_EDGE],
-        [7, 1, 2, 11, '#5ff5ff'], [7, 1, 1, 11, '#d8fbff'],
-        [7, 7, 2, 6, '#ff6bd8'], [10, 5, 2, 4, '#ff6bd8'], [11, 9, 1, 3, '#ffc8f0'],
-        [5, 13, 7, 2, '#8a5aa8'],
-      ]);
-    }
-    // Корона
-    if (s.indexOf('crown') >= 0 || s.indexOf('king') >= 0 || s.indexOf('royal') >= 0) {
-      return pxSVG([
-        [3, 5, 2, 4, PX_EDGE], [6, 3, 2, 6, PX_EDGE], [9, 5, 2, 4, PX_EDGE],
-        [3, 4, 10, 2, PX_EDGE], [3, 10, 10, 3, PX_EDGE],
-        [3, 5, 2, 3, '#ffd24a'], [6, 4, 2, 4, '#ffd24a'], [9, 5, 2, 3, '#ffd24a'],
-        [3, 6, 10, 1, '#e0a92e'], [3, 10, 10, 2, '#c88a1a'],
-        [5, 8, 1, 1, '#ff4d4d'], [8, 8, 1, 1, '#5ff5ff'], [10, 8, 1, 1, '#7dff6a'],
-      ]);
-    }
-    // Заглушка — золотой самородок/гем
-    return pxSVG([
-      [4, 2, 8, 1, PX_EDGE], [3, 3, 10, 1, PX_EDGE], [2, 4, 12, 5, PX_EDGE],
-      [3, 9, 10, 2, PX_EDGE], [4, 11, 8, 2, PX_EDGE], [6, 13, 4, 1, PX_EDGE], [7, 14, 2, 1, PX_EDGE],
-      [4, 3, 8, 2, '#ffe08a'], [3, 5, 10, 3, '#f0b83a'], [4, 8, 8, 1, '#c88a1a'],
-      [6, 9, 4, 1, '#8a5a10'], [5, 4, 2, 1, '#fff3c8'],
     ]);
   }
 
@@ -491,87 +396,6 @@ window.MineTapEconomy = (function () {
 
   function applyCrateReward(id, reward) { if (reward && reward.apply) reward.apply(); }
 
-  // ---------- Лимитированные предметы ----------
-  async function loadLimitedItems() {
-    if (limitedItems || !ctx.sb) return limitedItems || LIMITED_FALLBACK;
-    try {
-      const { data, error } = await ctx.sb.from('limited_items')
-        .select('slug,name,total,price,stock').order('price');
-      if (!error && data && data.length) { limitedItems = data; return data; }
-    } catch (e) { /* таблицы может не быть */ }
-    limitedItems = LIMITED_FALLBACK;
-    return limitedItems;
-  }
-
-  async function buyLimited(item, btn) {
-    const price = Math.floor(Number(item.price) || 0);
-    if (Math.floor(ctx.state.balance || 0) < price) { toast('Недостаточно руды!'); return; }
-    if (btn) btn.disabled = true;
-    try {
-      if (ctx.flushOreDelta) { try { await ctx.flushOreDelta(); } catch (e) { console.error('[market] flushOreDelta:', e); } }
-
-      // Сначала серверная часть: тираж/серийник через RPC (он же списывает руду)
-      let serial = null;
-      let newBalance = null;
-      let serverDeducted = false;
-      let rpcError = null;
-      if (ctx.sb && ctx.tgId != null) {
-        try {
-          const { data, error } = await ctx.sb.rpc('buy_limited_item', {
-            p_user_id: ctx.tgId, p_slug: item.slug,
-          });
-          if (error) rpcError = error.message || String(error);
-          else if (data && data.ok === false) { toast(data.error || 'Тираж закончился'); return; }
-          else if (data) {
-            serverDeducted = true;
-            serial = data.serial || data.instance || null;
-            if (typeof data.new_balance === 'number') newBalance = data.new_balance;
-          } else rpcError = 'Пустой ответ сервера';
-        } catch (e) { rpcError = (e && e.message) || String(e); }
-      } else {
-        rpcError = 'Supabase client недоступен';
-      }
-      if (rpcError) console.error('[market] buy_limited_item:', rpcError);
-
-      // Мгновенное локальное списание + выдача предмета — работает и при падении RPC
-      ctx.state.balance -= price;
-      ctx.logLocalTx('upgrade', 'Лимитированный предмет: ' + item.name, -price);
-      ctx.state.ownedSkins = ctx.state.ownedSkins || [];
-      ctx.state.ownedSkins.push({ slug: item.slug, serial: serial || ('x' + Date.now()), name: item.name });
-      if (ctx.normalizeSkins) ctx.state.ownedSkins = ctx.normalizeSkins(ctx.state.ownedSkins); // единый формат {slug, serial}
-      haptic('success');
-      ctx.save();
-
-      if (serverDeducted) {
-        // Сервер уже списал цену — «гасим» локальное списание в дельте,
-        // иначе ближайший dbUpsert спишет её второй раз
-        if (newBalance == null && ctx.sb) {
-          try {
-            const { data } = await ctx.sb.from('players').select('balance').eq('tg_id', ctx.tgId).maybeSingle();
-            if (data && typeof data.balance === 'number') newBalance = data.balance;
-          } catch (e) { /* ниже отработает ветка отката */ }
-        }
-        if (newBalance != null && ctx.adoptServerBalance) {
-          ctx.adoptServerBalance(newBalance, price);
-        } else {
-          // Не знаем серверную правду — отменяем локальное списание,
-          // чтобы dbUpsert не списал цену повторно
-          ctx.state.balance += price;
-        }
-      }
-      // rpcError → списание остаётся в pending-дельте и уйдёт через dbUpsert
-
-      if (ctx.dbUpsert) ctx.dbUpsert();
-      ctx.renderAll();
-      toast('🎴 ' + item.name + (serial ? ' #' + serial : '') + ' — твой навсегда!');
-    } catch (e) {
-      console.error('[market] buyLimited:', e);
-      toast('Покупка не удалась');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
   // ---------- Рендер рынка ----------
   async function renderMarket() {
     const list = $('marketList');
@@ -606,28 +430,6 @@ window.MineTapEconomy = (function () {
         '</div>' +
         '<button class="btn buy-btn" ' + (afford ? '' : 'disabled') + '>' + ctx.curItem() + ' ' + ctx.fmt(crate.cost) + '</button>';
       card.querySelector('button').addEventListener('click', (e) => openCrate(crate, e.currentTarget));
-      list.appendChild(card);
-    }
-
-    // Лимитированные предметы
-    list.appendChild(sectionTitle('🎴 ЛИМИТИРОВАННЫЕ КОЛЛЕКЦИИ'));
-    const items = await loadLimitedItems();
-    for (const item of items) {
-      const stock = item.stock !== undefined ? item.stock : (item.total - (item.sold || 0));
-      const afford = Math.floor(ctx.state.balance || 0) >= Math.floor(item.price || 0) && stock > 0;
-      const owned = (ctx.state.ownedSkins || []).filter((s) => (typeof s === 'string' ? s : s.slug) === item.slug);
-      const card = document.createElement('div');
-      card.className = 'card limited-card';
-      card.innerHTML =
-        '<div class="card-icon">' + limitedIcon(item.slug) + '</div>' +
-        '<div class="card-info">' +
-          '<div class="card-title">' + esc(item.name) + ' <span class="limited-stock">(' + stock + '/' + (item.total || '?') + ')</span></div>' +
-          '<div class="card-desc">' + (item.price ? ctx.curItem() + ' ' + ctx.fmt(item.price) : 'Бесплатно') +
-            (owned.length ? ' • У тебя: ' + owned.map((o) => '#' + (o.serial || '?')).join(', ') : '') + '</div>' +
-          '<div class="card-desc limited-note">Лимитированный актив: доступен для перепродажи на будущей бирже проекта</div>' +
-        '</div>' +
-        '<button class="btn buy-btn" ' + (afford ? '' : 'disabled') + '>' + (stock <= 0 ? 'ТИРАЖ КОНЧИЛСЯ' : 'КУПИТЬ') + '</button>';
-      card.querySelector('button').addEventListener('click', (e) => buyLimited(item, e.currentTarget));
       list.appendChild(card);
     }
   }
