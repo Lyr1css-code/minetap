@@ -189,6 +189,10 @@
       return { ok: true, new_balance: state.balance, local: true };
     }
     try {
+      // Флашим pending-дельту (натапанная руда ещё не ушла в БД из-за дебаунса),
+      // иначе spend_balance на сервере видит устаревший баланс и отвечает
+      // «Недостаточно средств», хотя локально руды хватает
+      try { await dbUpsert(); } catch (e) { /* офлайн — идём в RPC как есть */ }
       const { data, error } = await sb.rpc('spend_balance', {
         p_user_id: tgId, p_amount: amount, p_title: title || 'Покупка',
       });
