@@ -26,11 +26,11 @@ window.MineTapEconomy = (function () {
   ];
 
   const CRATES = [
-    { id: 'bronze',    name: 'Бронзовый сундук',   cost: 500000,  icon: '🟤',
+    { id: 'bronze',    name: 'Бронзовый сундук',   cost: 500000,  icon: '🟤', art: 'wood',
       desc: 'Буст x2 на 10 мин / мешок руды / 1 🟣 (15%)' },
-    { id: 'diamond',   name: 'Алмазный сундук',    cost: 5000000, icon: '💎',
+    { id: 'diamond',   name: 'Алмазный сундук',    cost: 5000000, icon: '💎', art: 'obsidian',
       desc: 'Мешок руды / мега-буст x3 / 2–3 🟣 (30%)' },
-    { id: 'netherite', name: 'Незеритовый сундук', cost: 50000000, icon: '⬛',
+    { id: 'netherite', name: 'Незеритовый сундук', cost: 50000000, icon: '⬛', art: 'netherite',
       desc: 'Крупный куш руды / 5 🟣 / фрагмент скина' },
   ];
 
@@ -49,6 +49,152 @@ window.MineTapEconomy = (function () {
   ];
 
   let limitedItems = null; // кэш из limited_items
+
+  // ---------- Пиксель-арт иконки (MC-стиль, сетка 16x16, crispEdges) ----------
+  // parts: [x, y, w, h, color] в координатах 16x16
+  function pxSVG(parts) {
+    let rects = '';
+    for (const p of parts) {
+      rects += '<rect x="' + p[0] + '" y="' + p[1] + '" width="' + p[2] + '" height="' + p[3] + '" fill="' + p[4] + '"/>';
+    }
+    return '<svg class="px-icon" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + rects + '</svg>';
+  }
+
+  // Сундук: деревянный (wood), обсидиан+алмаз (obsidian), незерит (netherite)
+  function chestIcon(kind) {
+    const P = {
+      wood: {
+        edge: '#120a05', lid: '#8a5a2b', lidHi: '#b57e42', lidLo: '#5f3c1c', seam: '#33200f',
+        body: '#7c4e26', bodyLo: '#4a2d15',
+        band: '#aeb9c2', bandHi: '#e2eaf0', bandLo: '#66727c',
+        lock: '#ffd24a', lockDk: '#a06a10', key: '#3a2408',
+      },
+      obsidian: {
+        edge: '#060310', lid: '#2c1c4e', lidHi: '#503288', lidLo: '#1a0f30', seam: '#100826',
+        body: '#251743', bodyLo: '#140b28',
+        band: '#5ff5ff', bandHi: '#c8fbff', bandLo: '#2fa8c4',
+        lock: '#d8fbff', lockDk: '#2fa8c4', key: '#0a3c50',
+      },
+      netherite: {
+        edge: '#08080e', lid: '#2b2b34', lidHi: '#454552', lidLo: '#17171f', seam: '#0e0e16',
+        body: '#22222c', bodyLo: '#101018',
+        band: '#b39ae0', bandHi: '#e2d2ff', bandLo: '#6b5596',
+        lock: '#f0e6ff', lockDk: '#8a6cc0', key: '#241640',
+      },
+    }[kind] || null;
+    if (!P) return '';
+    return pxSVG([
+      [0, 0, 16, 1, P.edge], [0, 15, 16, 1, P.edge], [0, 0, 1, 16, P.edge], [15, 0, 1, 16, P.edge],
+      [1, 1, 14, 1, P.lidHi], [1, 2, 14, 4, P.lid], [1, 6, 14, 1, P.lidLo],
+      [1, 7, 14, 1, P.seam],
+      [1, 8, 14, 6, P.body], [1, 14, 14, 1, P.bodyLo],
+      [4, 1, 2, 14, P.band], [10, 1, 2, 14, P.band],
+      [4, 1, 2, 1, P.bandHi], [10, 1, 2, 1, P.bandHi],
+      [4, 13, 2, 1, P.bandLo], [10, 13, 2, 1, P.bandLo],
+      [7, 7, 2, 4, P.lock], [7, 9, 2, 1, P.key], [7, 10, 1, 1, P.key],
+    ]);
+  }
+
+  // Лимитки: артефакты в духе Minecraft, тёмный контур через base-слой
+  const PX_EDGE = '#0b0714';
+  function limitedIcon(slug) {
+    const s = String(slug || '').toLowerCase();
+    // Нейтеритовая кирка с алмазным наконечником
+    if (s.indexOf('pick') >= 0) {
+      const H = '#6b4423', HD = '#4a2d15', M = '#5fd8f0', MH = '#bffcff', MD = '#2a9ec4';
+      return pxSVG([
+        [1, 13, 2, 2, PX_EDGE], [3, 12, 1, 2, PX_EDGE], [4, 11, 1, 2, PX_EDGE], [5, 10, 1, 2, PX_EDGE],
+        [6, 9, 1, 2, PX_EDGE], [7, 8, 1, 2, PX_EDGE],
+        [2, 14, 1, 1, H], [3, 13, 1, 1, H], [4, 12, 1, 1, H], [5, 11, 1, 1, H],
+        [6, 10, 1, 1, H], [7, 9, 1, 1, H], [8, 8, 1, 1, H],
+        [8, 4, 7, 2, PX_EDGE], [9, 5, 5, 1, PX_EDGE],
+        [8, 4, 6, 2, M], [9, 4, 5, 1, MH], [8, 5, 6, 1, MD],
+        [6, 5, 2, 1, M], [14, 4, 1, 2, M], [14, 3, 1, 1, MH],
+        [7, 6, 2, 2, PX_EDGE], [8, 6, 1, 1, HD],
+      ]);
+    }
+    // Тотем бессмертия
+    if (s.indexOf('totem') >= 0) {
+      return pxSVG([
+        [4, 2, 8, 5, PX_EDGE], [5, 3, 6, 3, '#e0b040'], [6, 3, 4, 1, '#ffe08a'],
+        [5, 7, 6, 8, PX_EDGE], [6, 8, 4, 6, '#8a5a2b'], [7, 8, 2, 6, '#a9743c'],
+        [5, 14, 6, 1, '#4a2d15'],
+        [6, 9, 4, 3, '#e8c88a'], [7, 10, 1, 1, PX_EDGE], [9, 10, 1, 1, PX_EDGE],
+      ]);
+    }
+    // Звезда Незера
+    if (s.indexOf('star') >= 0 || s.indexOf('nether') >= 0) {
+      return pxSVG([
+        [6, 0, 4, 16, PX_EDGE], [7, 1, 2, 14, '#f0e0b8'],
+        [0, 6, 16, 4, PX_EDGE], [1, 7, 14, 2, '#f0e0b8'],
+        [3, 3, 2, 2, '#c8a870'], [11, 3, 2, 2, '#c8a870'],
+        [3, 11, 2, 2, '#c8a870'], [11, 11, 2, 2, '#c8a870'],
+        [7, 7, 2, 2, '#fff8e0'], [8, 5, 1, 1, '#8a6a40'], [6, 9, 1, 1, '#8a6a40'],
+      ]);
+    }
+    // Драконье яйцо
+    if (s.indexOf('egg') >= 0 || s.indexOf('dragon') >= 0) {
+      return pxSVG([
+        [6, 1, 4, 1, PX_EDGE], [5, 2, 6, 1, PX_EDGE], [4, 3, 8, 2, PX_EDGE],
+        [4, 5, 8, 6, PX_EDGE], [5, 11, 6, 1, PX_EDGE], [6, 12, 4, 1, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
+        [6, 2, 4, 1, '#1e1430'], [5, 3, 6, 1, '#1e1430'], [4, 4, 8, 1, '#241a3a'],
+        [4, 5, 8, 6, '#1a1030'], [5, 11, 6, 1, '#1a1030'],
+        [6, 4, 1, 1, '#8a5ad0'], [9, 5, 1, 1, '#b39ae0'], [5, 7, 1, 1, '#6b4a9e'],
+        [9, 8, 1, 1, '#8a5ad0'], [6, 10, 1, 1, '#b39ae0'], [8, 6, 1, 1, '#5a3a80'],
+      ]);
+    }
+    // Изумруд
+    if (s.indexOf('emerald') >= 0 || s.indexOf('green') >= 0) {
+      return pxSVG([
+        [4, 1, 8, 1, PX_EDGE], [3, 2, 10, 1, PX_EDGE], [2, 3, 12, 5, PX_EDGE],
+        [3, 8, 10, 2, PX_EDGE], [4, 10, 8, 2, PX_EDGE], [6, 12, 4, 1, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
+        [4, 2, 8, 2, '#7dffb0'], [3, 4, 10, 3, '#2fd07a'], [4, 7, 8, 1, '#1a9e52'],
+        [5, 10, 6, 1, '#127a3e'], [7, 11, 2, 1, '#0d5a2c'],
+        [5, 3, 2, 1, '#d8ffe8'],
+      ]);
+    }
+    // Радужный/эндер-кристалл
+    if (s.indexOf('crystal') >= 0 || s.indexOf('rainbow') >= 0 || s.indexOf('prism') >= 0 || s.indexOf('ender') >= 0) {
+      return pxSVG([
+        [6, 0, 4, 1, PX_EDGE], [5, 1, 6, 2, PX_EDGE], [4, 3, 8, 2, PX_EDGE],
+        [5, 5, 6, 2, PX_EDGE], [6, 7, 4, 6, PX_EDGE], [7, 13, 2, 1, PX_EDGE],
+        [9, 4, 3, 1, PX_EDGE], [10, 5, 2, 4, PX_EDGE], [11, 9, 1, 3, PX_EDGE],
+        [7, 1, 2, 11, '#5ff5ff'], [7, 1, 1, 11, '#d8fbff'],
+        [7, 7, 2, 6, '#ff6bd8'], [10, 5, 2, 4, '#ff6bd8'], [11, 9, 1, 3, '#ffc8f0'],
+        [5, 13, 7, 2, '#8a5aa8'],
+      ]);
+    }
+    // Корона
+    if (s.indexOf('crown') >= 0 || s.indexOf('king') >= 0 || s.indexOf('royal') >= 0) {
+      return pxSVG([
+        [3, 5, 2, 4, PX_EDGE], [6, 3, 2, 6, PX_EDGE], [9, 5, 2, 4, PX_EDGE],
+        [3, 4, 10, 2, PX_EDGE], [3, 10, 10, 3, PX_EDGE],
+        [3, 5, 2, 3, '#ffd24a'], [6, 4, 2, 4, '#ffd24a'], [9, 5, 2, 3, '#ffd24a'],
+        [3, 6, 10, 1, '#e0a92e'], [3, 10, 10, 2, '#c88a1a'],
+        [5, 8, 1, 1, '#ff4d4d'], [8, 8, 1, 1, '#5ff5ff'], [10, 8, 1, 1, '#7dff6a'],
+      ]);
+    }
+    // Заглушка — золотой самородок/гем
+    return pxSVG([
+      [4, 2, 8, 1, PX_EDGE], [3, 3, 10, 1, PX_EDGE], [2, 4, 12, 5, PX_EDGE],
+      [3, 9, 10, 2, PX_EDGE], [4, 11, 8, 2, PX_EDGE], [6, 13, 4, 1, PX_EDGE], [7, 14, 2, 1, PX_EDGE],
+      [4, 3, 8, 2, '#ffe08a'], [3, 5, 10, 3, '#f0b83a'], [4, 8, 8, 1, '#c88a1a'],
+      [6, 9, 4, 1, '#8a5a10'], [5, 4, 2, 1, '#fff3c8'],
+    ]);
+  }
+
+  // Колесо рулетки — статичная пиксельная иконка (без вращения)
+  function wheelIcon() {
+    return pxSVG([
+      [5, 1, 6, 1, '#f0b83a'], [4, 2, 8, 1, '#f0b83a'], [3, 3, 10, 2, '#f0b83a'],
+      [2, 5, 12, 2, '#f0b83a'], [2, 7, 12, 2, '#f0b83a'], [3, 9, 10, 2, '#f0b83a'],
+      [4, 11, 8, 1, '#f0b83a'], [5, 12, 6, 1, '#f0b83a'],
+      [4, 3, 4, 3, '#5ff5ff'], [8, 3, 4, 3, '#ff6bd8'],
+      [4, 7, 4, 3, '#7dff6a'], [8, 7, 4, 3, '#ffd24a'],
+      [7, 6, 2, 2, '#201408'],
+      [7, 0, 2, 1, '#ff4d4d'], [6, 1, 4, 1, '#ff4d4d'], [7, 2, 2, 1, '#c03030'],
+    ]);
+  }
 
   // ---------- Утилиты ----------
   const $ = (id) => document.getElementById(id);
@@ -437,7 +583,7 @@ window.MineTapEconomy = (function () {
     const rouletteCard = document.createElement('div');
     rouletteCard.className = 'card market-roulette';
     rouletteCard.innerHTML =
-      '<div class="card-icon" style="font-size:22px">🎡</div>' +
+      '<div class="card-icon">' + wheelIcon() + '</div>' +
       '<div class="card-info">' +
         '<div class="card-title">Колесо фортуны</div>' +
         '<div class="card-desc">6 призов: бусты, радужная руда, сундук, пёрлы. Цена: 1 ' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + '</div>' +
@@ -453,7 +599,7 @@ window.MineTapEconomy = (function () {
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML =
-        '<div class="card-icon" style="font-size:22px">' + crate.icon + '</div>' +
+        '<div class="card-icon">' + chestIcon(crate.art) + '</div>' +
         '<div class="card-info">' +
           '<div class="card-title">' + crate.name + '</div>' +
           '<div class="card-desc">' + crate.desc + '</div>' +
@@ -473,7 +619,7 @@ window.MineTapEconomy = (function () {
       const card = document.createElement('div');
       card.className = 'card limited-card';
       card.innerHTML =
-        '<div class="card-icon" style="font-size:22px">🎴</div>' +
+        '<div class="card-icon">' + limitedIcon(item.slug) + '</div>' +
         '<div class="card-info">' +
           '<div class="card-title">' + esc(item.name) + ' <span class="limited-stock">(' + stock + '/' + (item.total || '?') + ')</span></div>' +
           '<div class="card-desc">' + (item.price ? ctx.curItem() + ' ' + ctx.fmt(item.price) : 'Бесплатно') +
