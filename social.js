@@ -1,4 +1,4 @@
-/* ===== MineTap Social: приглашённые, сквады, босс-рейд =====
+/* ===== MineTap Social: приглашённые, босс-рейд =====
  * Подключается в index.html ПЕРЕД app.js. app.js вызывает
  * MineTapSocial.init(ctx), renderFriendsExtra(). ctx = window.MineTap.
  */
@@ -11,20 +11,11 @@ window.MineTapSocial = (function () {
   const toast = (m) => ctx.showToast(m);
   const haptic = (t) => { if (ctx.haptic) ctx.haptic(t); };
 
-  const SQUAD_CREATE_COST = 100000;
   const BOSS_MAX_HP = 10000000;
   const BOSS_PRIZE = 25000000;
 
-  let squadInfo = null;   // кэш инфо о скваде
   let bossInfo = null;    // кэш босс-рейда
   let invitedList = [];
-
-  function sectionTitle(text) {
-    const d = document.createElement('div');
-    d.className = 'section-title';
-    d.textContent = text;
-    return d;
-  }
 
   // ---------- Приглашённые друзья ----------
   async function loadInvited() {
@@ -63,158 +54,6 @@ window.MineTapSocial = (function () {
         '<div class="invited-status">' + invitedStatus(p) + '</div>';
       container.appendChild(card);
     }
-  }
-
-  // ---------- Сквады ----------
-  async function loadSquad() {
-    if (!ctx.sb || ctx.tgId == null) return null;
-    try {
-      const { data, error } = await ctx.sb.rpc('get_squad_info', { p_user_id: ctx.tgId });
-      if (!error && data) { squadInfo = data; ctx.state.squadLevel = data.level || 1; return data; }
-    } catch (e) { /* RPC может отсутствовать */ }
-    // Фолбэк: ищем сквад по squad_id игрока
-    try {
-      const { data: me } = await ctx.sb.from('players').select('squad_id').eq('tg_id', ctx.tgId).maybeSingle();
-      if (me && me.squad_id) {
-        const { data } = await ctx.sb.from('squads').select('*').eq('id', me.squad_id).maybeSingle();
-        if (data) { squadInfo = data; return data; }
-      }
-    } catch (e) { /* ignore */ }
-    return null;
-  }
-
-  async function createSquad(name, btn) {
-    if (!ctx.sb || ctx.tgId == null) { toast('Облако недоступно'); return; }
-    if (ctx.state.balance < SQUAD_CREATE_COST) { toast('Нужно ' + ctx.fmt(SQUAD_CREATE_COST) + ' руды для создания сквада'); return; }
-    btn.disabled = true;
-    try {
-      // Сервер сам списывает 100 000 и возвращает new_balance — двойного списания нет
-      const { data, error } = await ctx.sb.rpc('create_squad', { p_user_id: ctx.tgId, p_name: name });
-      if (error) {
-        // Фолбэк для старой схемы без списания на сервере
-        const res = await ctx.spendBalance(SQUAD_CREATE_COST, 'Создание сквада: ' + name);
-        if (!res.ok) { toast(res.error || 'Не удалось создать сквад'); return; }
-        toast('Сквад создан (старый режим списания)');
-      } else if (data && data.ok) {
-        if (typeof data.new_balance === 'number' && ctx.adoptServerBalance) ctx.adoptServerBalance(data.new_balance);
-        toast('🛡️ Сквад "' + name + '" создан!');
-        ctx.state.squadId = data.squad_id;
-      } else {
-        toast(data.error || 'Не удалось создать сквад');
-        return;
-      }
-      ctx.save();
-      if (ctx.dbUpsert) ctx.dbUpsert();
-      renderSquadBlock();
-    } finally { btn.disabled = false; }
-  }
-
-  async function joinSquad(name, btn) {
-    if (!ctx.sb || ctx.tgId == null) { toast('Облако недоступно'); return; }
-    btn.disabled = true;
-    try {
-      const { data, error } = await ctx.sb.rpc('join_squad', { p_user_id: ctx.tgId, p_name: name });
-      if (error) { toast('Серверная часть сквадов недоступна'); return; }
-      if (data && data.ok) { toast('🛡️ Вы вступили в сквад!'); ctx.save(); renderSquadBlock(); }
-      else toast(data.error || 'Не удалось вступить');
-    } finally { btn.disabled = false; }
-  }
-
-  async function donateSquad(amount, btn) {
-    if (!ctx.sb || ctx.tgId == null) { toast('Облако недоступно'); return; }
-    if (ctx.state.balance < amount) { toast('Недостаточно руды'); return; }
-    btn.disabled = true;
-    try {
-      // Сервер сам списывает баланс и пополняет казну (level растёт от treasury)
-      const { data, error } = await ctx.sb.rpc('donate_squad', { p_user_id: ctx.tgId, p_amount: amount });
-      if (error) {
-        // Фолбэк для старой схемы: списание через spend_balance
-        const res = await ctx.spendBalance(amount, 'Пожертвование в сквад');
-        if (!res.ok) { toast(res.error || 'Ошибка'); return; }
-        toast('Пожертвование записано локально, сервер недоступен');
-      } else if (data && data.ok) {
-        if (typeof data.new_balance === 'number' && ctx.adoptServerBalance) ctx.adoptServerBalance(data.new_balance);
-        toast('💰 +' + ctx.fmt(amount) + ' в казну сквада!');
-      } else {
-        toast(data.error || 'Ошибка');
-        return;
-      }
-      ctx.save();
-      if (ctx.dbUpsert) ctx.dbUpsert();
-      renderSquadBlock();
-    } finally { btn.disabled = false; }
-  }
-
-  async function renderSquadBlock() {
-    const box = $('squadBox');
-    if (!box) return;
-    box.innerHTML = '';
-    box.appendChild(sectionTitle('🛡️ СКВАДЫ'));
-    const info = await loadSquad();
-
-    if (info && (info.name || info.squad_id || info.id)) {
-      const lvl = info.level || 1;
-      const bonus = 5 * lvl;
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.innerHTML =
-        '<div class="card-icon" style="font-size:22px">🛡️</div>' +
-        '<div class="card-info">' +
-          '<div class="card-title">' + esc(info.name || 'Сквад #' + (info.id || '')) + '</div>' +
-          '<div class="card-desc">Уровень ' + lvl + ' • бонус +' + bonus + '% ко всей добыче • казна: ' + ctx.fmt(info.treasury || 0) + '</div>' +
-        '</div>';
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;width:100%';
-      wrap.appendChild(card);
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:6px';
-      row.innerHTML =
-        '<input class="tx-input" id="squadDonateAmt" type="number" placeholder="Сумма" inputmode="numeric" style="flex:1">' +
-        '<button class="btn buy-btn" id="btnSquadDonate">💰</button>';
-      wrap.appendChild(row);
-      box.appendChild(wrap);
-      box.querySelector('#btnSquadDonate').addEventListener('click', () => {
-        const amt = Math.floor(Number(box.querySelector('#squadDonateAmt').value) || 0);
-        if (amt > 0) donateSquad(amt, box.querySelector('#btnSquadDonate'));
-      });
-      return;
-    }
-
-    // Нет сквада — создание / вступление
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML =
-      '<div class="card-icon" style="font-size:22px">🛡️</div>' +
-      '<div class="card-info">' +
-        '<div class="card-title">Создать сквад</div>' +
-        '<div class="card-desc">' + ctx.curItem() + ' ' + ctx.fmt(SQUAD_CREATE_COST) + ' — сквад шахтёров с общим бонусом +5%/ур. к добыче</div>' +
-      '</div>';
-    const wrap = document.createElement('div');
-    wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;width:100%';
-    wrap.appendChild(card);
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:6px';
-    row.innerHTML =
-      '<input class="tx-input" id="squadName" type="text" placeholder="Название сквада" maxlength="20" style="flex:1">' +
-      '<button class="btn buy-btn" id="btnSquadCreate">СОЗДАТЬ</button>';
-    wrap.appendChild(row);
-    const row2 = document.createElement('div');
-    row2.style.cssText = 'display:flex;gap:6px';
-    row2.innerHTML =
-      '<input class="tx-input" id="squadJoinName" type="text" placeholder="Вступить в сквад (название)" maxlength="20" style="flex:1">' +
-      '<button class="btn buy-btn" id="btnSquadJoin">ВСТУПИТЬ</button>';
-    wrap.appendChild(row2);
-    box.appendChild(wrap);
-    box.querySelector('#btnSquadCreate').addEventListener('click', () => {
-      const name = (box.querySelector('#squadName').value || '').trim();
-      if (name) createSquad(name, box.querySelector('#btnSquadCreate'));
-      else toast('Введи название сквада');
-    });
-    box.querySelector('#btnSquadJoin').addEventListener('click', () => {
-      const name = (box.querySelector('#squadJoinName').value || '').trim();
-      if (name) joinSquad(name, box.querySelector('#btnSquadJoin'));
-      else toast('Введи название сквада');
-    });
   }
 
   // ---------- Босс-рейд ----------
@@ -512,7 +351,6 @@ window.MineTapSocial = (function () {
         toast('🔄 Список рефералов обновлён');
       });
     }
-    renderSquadBlock();
     const bossBtn = $('btnBossOpen');
     if (bossBtn && !bossBtn._bound) {
       bossBtn._bound = true;

@@ -157,8 +157,6 @@
     pearls: 0,                         // 🟣 Эндер-пёрлы
     netherStars: 0,                    // ⭐ Звёзды Нижнего мира (престиж)
     ownedSkins: [],                    // лимитированные скины [{slug, serial}]
-    squadId: null,
-    squadLevel: 0,                     // уровень сквада → +5%/ур. к доходу
     quests: { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
     boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
     block: null,                       // {hp,maxHp,leagueIdx} — текущее ломаемое
@@ -395,7 +393,6 @@
   function tapPower() { return PICKAXE_DMG[state.pickaxeTier || 1] || 1; } // урон кирки по её тиру
 
   function starMult() { return 1 + 0.5 * (state.netherStars || 0); }
-  function squadMult() { return 1 + 0.05 * (state.squadLevel || 0); }
 
   function passivePerSec() {
     let sum = 0;
@@ -405,7 +402,7 @@
     const boosts = getBoosts();
     if (boosts.speed) sum *= 2;
     if (boosts.all) sum *= 3;
-    return sum * starMult() * squadMult();
+    return sum * starMult();
   }
   function passivePerHour() { return passivePerSec() * 3600; }
 
@@ -414,7 +411,7 @@
     const L = curLeague();
     let r = L.blockReward * L.pickMult;
     r *= 1 + 0.15 * upgradeLevel('beacon');
-    r *= starMult() * squadMult();
+    r *= starMult();
     return Math.floor(r);
   }
 
@@ -549,7 +546,7 @@
   // Колонки, появившиеся в mega-update — если их нет в БД, upsert упадёт,
   // тогда повторяем без них (как с photo_url).
   const EXTRA_COLS = ['ender_pearls', 'nether_stars', 'pickaxe_tier', 'ore_tier', 'sharpness_level',
-    'enchants', 'owned_skins', 'squad_id', 'quest_progress', 'active_boosts'];
+    'enchants', 'owned_skins', 'quest_progress', 'active_boosts'];
 
   function playerPayload() {
     return {
@@ -574,7 +571,6 @@
       sharpness_level: upgradeLevel('sharpness'),
       enchants: state.enchants || {},
       owned_skins: state.ownedSkins || [],
-      squad_id: state.squadId || null,
       quest_progress: state.quests || {},
       active_boosts: {
         power: state.boosts.powerUntil || 0,
@@ -712,7 +708,6 @@
         state.enchants = Object.assign({ luck: 0, blast: 0, magnet: 0 }, state.enchants, data.enchants);
       }
       if (Array.isArray(data.owned_skins)) state.ownedSkins = normalizeSkins(data.owned_skins);
-      if (data.squad_id !== undefined && data.squad_id !== null) state.squadId = data.squad_id;
       if (data.quest_progress && typeof data.quest_progress === 'object') {
         state.quests = Object.assign(state.quests, data.quest_progress);
       }
@@ -768,7 +763,6 @@
           pearls: data.pearls || 0,
           netherStars: data.netherStars || 0,
           ownedSkins: normalizeSkins(data.ownedSkins),
-          squadId: data.squadId || null,
           quests: data.quests || { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
           boosts: data.boosts || { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0 },
           // Блок не восстанавливаем «мёртвым» — dead:true в сейве навсегда блокировал удары
@@ -1819,7 +1813,7 @@
     showToast, save, dbUpsert, renderAll, renderHeader, renderEnergy, renderLeague,
     renderUpgrades, renderTasks, renderFriends,
     logLocalTx, escapeHtml, todayKey, dailyInfo,
-    upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult, squadMult,
+    upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult,
     normalizeSkins,
     tapPower,
     onBlockBroken, ensureQuestsDay, refreshReferrals,
