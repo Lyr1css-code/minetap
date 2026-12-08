@@ -176,6 +176,10 @@
   let oreSyncBusy = null;
   let syncOreMissing = false;
 
+  // Фоновые серверные списания (optimistic spend_balance) — dbUpsert ждёт их,
+  // чтобы дельта-баланс не учёл покупку дважды
+  const pendingSpends = new Set();
+
   function adoptServerBalance(newBal) {
     if (typeof newBal !== 'number' || !isFinite(newBal)) return;
     const pending = state.balance - serverBalance;
@@ -183,42 +187,56 @@
     state.balance = newBal + pending;
   }
 
-  // Списание руды через RPC spend_balance — защита от отката баланса.
-  // При успехе сервер сам уменьшает balance и возвращает new_balance.
+  // Списание руды — оптимистичное: локальный баланс уменьшается мгновенно,
+  // покупка не ждёт сервер. Серверная часть (flush ore + spend_balance RPC)
+  // уходит в фон; при отказе сервера баланс откатывается.
   async function spendBalance(amount, title) {
     amount = Math.floor(Number(amount) || 0);
     if (amount <= 0) return { ok: false, error: 'bad amount' };
+    // Проверка по актуальному числовому локальному балансу
+    if (Math.floor(state.balance) < amount) {
+      return { ok: false, error: 'Недостаточно ресурсов', new_balance: state.balance };
+    }
+    state.balance -= amount;
+    logLocalTx('upgrade', title || 'Покупка', -amount);
+
     if (!sb || tgId == null || spendRpcMissing) {
-      // Офлайн-фолбэк: локальное списание (дельта уйдёт при следующем upsert)
-      if (state.balance < amount) return { ok: false, error: 'Недостаточно ресурсов', new_balance: state.balance };
-      state.balance -= amount;
-      logLocalTx('upgrade', title || 'Покупка', -amount);
       return { ok: true, new_balance: state.balance, local: true };
     }
-    try {
-      // Флашим pending-дельту (натапанная руда ещё не ушла в БД из-за дебаунса),
-      // иначе spend_balance на сервере видит устаревший баланс и отвечает
-      // «Недостаточно средств», хотя локально руды хватает
-      try { await dbUpsert(); } catch (e) { /* офлайн — идём в RPC как есть */ }
-      const { data, error } = await sb.rpc('spend_balance', {
-        p_user_id: tgId, p_amount: amount, p_title: title || 'Покупка',
-      });
-      if (error) {
-        if (error.code === 'PGRST202' || /could not find|function/i.test(error.message || '')) {
-          spendRpcMissing = true;
-          return spendBalance(amount, title);
+
+    const job = (async () => {
+      try {
+        await flushOreDelta();
+        const { data, error } = await sb.rpc('spend_balance', {
+          p_user_id: tgId, p_amount: amount, p_title: title || 'Покупка',
+        });
+        if (error) {
+          if (error.code === 'PGRST202' || /could not find|function/i.test(error.message || '')) {
+            spendRpcMissing = true;
+          }
+          return; // сетевая ошибка — дельта списания уйдёт через dbUpsert
         }
-        return { ok: false, error: error.message };
-      }
-      if (data && data.ok) {
-        adoptServerBalance(data.new_balance);
-        logLocalTx('upgrade', title || 'Покупка', -amount);
-        return { ok: true, new_balance: state.balance };
-      }
-      return { ok: false, error: (data && data.error) || 'Списание не удалось' };
-    } catch (e) {
-      return { ok: false, error: 'Сервер недоступен' };
-    }
+        if (data && data.ok) {
+          // Сервер подтвердил списание: new_balance — новая серверная правда.
+          // Наше локальное списание уже «погашено» этим RPC, поэтому добавляем
+          // amount обратно к pending-дельте, иначе adoptServerBalance вычтет дважды
+          const pending = state.balance - serverBalance + amount;
+          serverBalance = data.new_balance;
+          state.balance = data.new_balance + pending;
+          save();
+          renderHeader();
+          return;
+        }
+        // Сервер отклонил списание — откатываем локальное списание
+        state.balance += amount;
+        save();
+        renderAll();
+        showToast((data && data.error) || 'Покупка отклонена сервером');
+      } catch (e) { /* сеть недоступна — dbUpsert синхронизирует дельту */ }
+    })();
+    pendingSpends.add(job);
+    job.finally(() => pendingSpends.delete(job)).catch(() => {});
+    return { ok: true, new_balance: state.balance };
   }
 
   function pendingDelta() { return state.balance - serverBalance; }
@@ -569,6 +587,9 @@
   async function dbUpsert() {
     if (!sb || tgId == null) return;
     try {
+      // Ждём фоновые списания — иначе дельта учтёт покупку дважды
+      // (локальное списание + spend_balance RPC на сервере)
+      if (pendingSpends.size) await Promise.allSettled([...pendingSpends]);
       // Сначала сливаем delta-очередь руды через sync_ore_delta — тогда
       // остаточная дельта ниже содержит только не-рудные изменения
       try { await flushOreDelta(); } catch (e) {}
