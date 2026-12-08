@@ -156,10 +156,14 @@ window.MineTapMechanics = (function () {
     if (ctx.squadMult) r *= ctx.squadMult();  // 🛡️ Сквад: +5%/ур. к добыче
     const boosts = ctx.getBoosts ? ctx.getBoosts() : {};
     if (boosts.all) r *= 3;                   // Мега-буст x3
-    if (rainbow.active) r *= 3;               // Радужная руда x3
+    const rainbowMult = rainbow.active ? 3 : 1; // Радужная руда x3, иначе строго x1
+    r *= rainbowMult;
     const luck = (st.enchants && st.enchants.luck) || 0;
     if (luck > 0 && Math.random() < 0.06 * luck) r *= 2; // Удача: x2
-    return Math.max(1, Math.floor(r));
+    // Math.max(1, NaN) === NaN — поэтому проверяем isFinite явно:
+    // награда за блок гарантированно конечное число >= 1
+    const reward = Math.floor(r);
+    return isFinite(reward) && reward > 0 ? reward : 1;
   }
 
   // ---------- Эффекты ----------
