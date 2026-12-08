@@ -178,9 +178,12 @@
   // чтобы дельта-баланс не учёл покупку дважды
   const pendingSpends = new Set();
 
-  function adoptServerBalance(newBal) {
+  function adoptServerBalance(newBal, syncedSpend) {
     if (typeof newBal !== 'number' || !isFinite(newBal)) return;
-    const pending = state.balance - serverBalance;
+    // syncedSpend — сумма, которую сервер уже списал этим же действием
+    // (напр. RPC покупки): добавляем её обратно к pending-дельте,
+    // иначе локальное списание учтётся дважды
+    const pending = state.balance - serverBalance + (syncedSpend || 0);
     serverBalance = newBal;
     state.balance = newBal + pending;
   }

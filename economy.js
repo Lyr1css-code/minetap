@@ -303,7 +303,7 @@ window.MineTapEconomy = (function () {
   let crateBusy = false;
   async function openCrate(crate, btn) {
     if (crateBusy) return;
-    if (ctx.state.balance < crate.cost) { toast('Недостаточно руды для ' + crate.name); return; }
+    if (Math.floor(ctx.state.balance || 0) < crate.cost) { toast('Недостаточно руды для ' + crate.name); return; }
     crateBusy = true;
     if (btn) btn.disabled = true;
     try {
@@ -358,30 +358,71 @@ window.MineTapEconomy = (function () {
   }
 
   async function buyLimited(item, btn) {
-    if (!ctx.sb || ctx.tgId == null) { toast('Облако недоступно'); return; }
-    if (ctx.state.balance < (item.price || 0)) { toast('Недостаточно руды!'); return; }
-    btn.disabled = true;
+    const price = Math.floor(Number(item.price) || 0);
+    if (Math.floor(ctx.state.balance || 0) < price) { toast('Недостаточно руды!'); return; }
+    if (btn) btn.disabled = true;
     try {
-      if (ctx.flushOreDelta) { try { await ctx.flushOreDelta(); } catch (e) {} }
-      const { data, error } = await ctx.sb.rpc('buy_limited_item', {
-        p_user_id: ctx.tgId, p_slug: item.slug,
-      });
-      if (error) { toast('Ошибка покупки: ' + error.message); return; }
-      if (data && data.ok === false) { toast(data.error || 'Тираж закончился'); return; }
-      const serial = (data && (data.serial || data.instance)) || '?';
+      if (ctx.flushOreDelta) { try { await ctx.flushOreDelta(); } catch (e) { console.error('[market] flushOreDelta:', e); } }
+
+      // Сначала серверная часть: тираж/серийник через RPC (он же списывает руду)
+      let serial = null;
+      let newBalance = null;
+      let serverDeducted = false;
+      let rpcError = null;
+      if (ctx.sb && ctx.tgId != null) {
+        try {
+          const { data, error } = await ctx.sb.rpc('buy_limited_item', {
+            p_user_id: ctx.tgId, p_slug: item.slug,
+          });
+          if (error) rpcError = error.message || String(error);
+          else if (data && data.ok === false) { toast(data.error || 'Тираж закончился'); return; }
+          else if (data) {
+            serverDeducted = true;
+            serial = data.serial || data.instance || null;
+            if (typeof data.new_balance === 'number') newBalance = data.new_balance;
+          } else rpcError = 'Пустой ответ сервера';
+        } catch (e) { rpcError = (e && e.message) || String(e); }
+      } else {
+        rpcError = 'Supabase client недоступен';
+      }
+      if (rpcError) console.error('[market] buy_limited_item:', rpcError);
+
+      // Мгновенное локальное списание + выдача предмета — работает и при падении RPC
+      ctx.state.balance -= price;
+      ctx.logLocalTx('upgrade', 'Лимитированный предмет: ' + item.name, -price);
       ctx.state.ownedSkins = ctx.state.ownedSkins || [];
-      ctx.state.ownedSkins.push({ slug: item.slug, serial: serial, name: item.name });
+      ctx.state.ownedSkins.push({ slug: item.slug, serial: serial || ('x' + Date.now()), name: item.name });
       if (ctx.normalizeSkins) ctx.state.ownedSkins = ctx.normalizeSkins(ctx.state.ownedSkins); // единый формат {slug, serial}
-      ctx.logLocalTx('check_claim', 'Лимитированный предмет: ' + item.name + ' #' + serial, -(item.price || 0));
       haptic('success');
       ctx.save();
+
+      if (serverDeducted) {
+        // Сервер уже списал цену — «гасим» локальное списание в дельте,
+        // иначе ближайший dbUpsert спишет её второй раз
+        if (newBalance == null && ctx.sb) {
+          try {
+            const { data } = await ctx.sb.from('players').select('balance').eq('tg_id', ctx.tgId).maybeSingle();
+            if (data && typeof data.balance === 'number') newBalance = data.balance;
+          } catch (e) { /* ниже отработает ветка отката */ }
+        }
+        if (newBalance != null && ctx.adoptServerBalance) {
+          ctx.adoptServerBalance(newBalance, price);
+        } else {
+          // Не знаем серверную правду — отменяем локальное списание,
+          // чтобы dbUpsert не списал цену повторно
+          ctx.state.balance += price;
+        }
+      }
+      // rpcError → списание остаётся в pending-дельте и уйдёт через dbUpsert
+
       if (ctx.dbUpsert) ctx.dbUpsert();
       ctx.renderAll();
-      toast('🎴 ' + item.name + ' #' + serial + ' — твой навсегда!');
+      toast('🎴 ' + item.name + (serial ? ' #' + serial : '') + ' — твой навсегда!');
     } catch (e) {
+      console.error('[market] buyLimited:', e);
       toast('Покупка не удалась');
     } finally {
-      btn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -408,7 +449,7 @@ window.MineTapEconomy = (function () {
     // Сундуки
     list.appendChild(sectionTitle('📦 ШАХТЁРСКИЕ СУНДУКИ (сжигание руды)'));
     for (const crate of CRATES) {
-      const afford = ctx.state.balance >= crate.cost;
+      const afford = Math.floor(ctx.state.balance || 0) >= crate.cost;
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML =
@@ -418,7 +459,7 @@ window.MineTapEconomy = (function () {
           '<div class="card-desc">' + crate.desc + '</div>' +
         '</div>' +
         '<button class="btn buy-btn" ' + (afford ? '' : 'disabled') + '>' + ctx.curItem() + ' ' + ctx.fmt(crate.cost) + '</button>';
-      card.querySelector('button').addEventListener('click', (e) => openCrate(crate, e.target));
+      card.querySelector('button').addEventListener('click', (e) => openCrate(crate, e.currentTarget));
       list.appendChild(card);
     }
 
@@ -427,7 +468,7 @@ window.MineTapEconomy = (function () {
     const items = await loadLimitedItems();
     for (const item of items) {
       const stock = item.stock !== undefined ? item.stock : (item.total - (item.sold || 0));
-      const afford = ctx.state.balance >= (item.price || 0) && stock > 0;
+      const afford = Math.floor(ctx.state.balance || 0) >= Math.floor(item.price || 0) && stock > 0;
       const owned = (ctx.state.ownedSkins || []).filter((s) => (typeof s === 'string' ? s : s.slug) === item.slug);
       const card = document.createElement('div');
       card.className = 'card limited-card';
@@ -440,7 +481,7 @@ window.MineTapEconomy = (function () {
           '<div class="card-desc limited-note">Лимитированный актив: доступен для перепродажи на будущей бирже проекта</div>' +
         '</div>' +
         '<button class="btn buy-btn" ' + (afford ? '' : 'disabled') + '>' + (stock <= 0 ? 'ТИРАЖ КОНЧИЛСЯ' : 'КУПИТЬ') + '</button>';
-      card.querySelector('button').addEventListener('click', (e) => buyLimited(item, e.target));
+      card.querySelector('button').addEventListener('click', (e) => buyLimited(item, e.currentTarget));
       list.appendChild(card);
     }
   }
