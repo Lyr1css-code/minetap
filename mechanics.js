@@ -85,7 +85,9 @@ window.MineTapMechanics = (function () {
     updateCracks(0);
     updateHpBar();
     if (els.oreBlock) {
-      els.oreBlock.classList.remove('block-spawn');
+      // Снимаем ВСЕ анимационные классы и делаем reflow — иначе block-break
+      // (forwards, opacity:0) или shake могут «залипнуть» и блок станет невидимым
+      els.oreBlock.classList.remove('block-break', 'shake', 'block-spawn');
       void els.oreBlock.offsetWidth;
       els.oreBlock.classList.add('block-spawn');
     }
@@ -322,12 +324,39 @@ window.MineTapMechanics = (function () {
     }
 
     // Анимация раскола и новый блок
+    const brokenBlock = st.block; // ссылка на сломанный блок — fallback не должен трогать следующий
     if (els.oreBlock) {
       els.oreBlock.classList.add('block-break');
       setTimeout(() => {
-        els.oreBlock.classList.remove('block-break');
-        newBlock();
+        try {
+          els.oreBlock.classList.remove('block-break');
+          newBlock();
+        } catch (e) {
+          // Если респавн упал с исключением — принудительно воскрешаем блок,
+          // иначе dead-флаг и opacity:0 зависнут навсегда
+          if (st.block === brokenBlock) {
+            st.block = { hp: L.blockHp, maxHp: L.blockHp, leagueIdx: ctx.leagueIndex(), dead: false };
+          }
+          if (els.oreBlock) els.oreBlock.classList.remove('block-break', 'shake');
+          updateCracks(0);
+          updateHpBar();
+        }
       }, 160); // был 260мс — сокращаем мёртвое окно, чтобы блок быстрее возрождался
+      // Fallback: гарантированный сброс через 900мс, если основной таймаут
+      // не сработал (throttling фоновой вкладки, исключение и т.п.).
+      // Не трогаем классы, если уже идёт слом следующего блока.
+      setTimeout(() => {
+        const newBreak = st.block !== brokenBlock && st.block && st.block.dead;
+        if (st.block === brokenBlock && st.block && st.block.dead) {
+          st.block = { hp: L.blockHp, maxHp: L.blockHp, leagueIdx: ctx.leagueIndex(), dead: false };
+          updateCracks(0);
+          updateHpBar();
+        }
+        if (els.oreBlock && !newBreak) {
+          els.oreBlock.classList.remove('block-break', 'shake');
+          void els.oreBlock.offsetWidth;
+        }
+      }, 900);
     } else {
       newBlock();
     }
