@@ -241,14 +241,13 @@ window.MineTapMechanics = (function () {
     if (!ctx) return false;
     const st = ctx.state;
     const L = ctx.league();
-    const block = ensureBlock();
+    let block = ensureBlock();
 
-    // Блок уже сломан и ждёт респавна — награды нет, но даём визуальный отклик,
-    // чтобы спам-клики не ощущались «мёртвыми»
+    // Блок уже сломан и ждёт респавна — тап мгновенно респавнит новый блок
+    // и наносит удар, чтобы нажатия не «сгорали» в окне анимации слома
     if (block.dead) {
-      swingPickaxe();
-      if (e && e.clientX) spawnPixels(e.clientX, e.clientY, rainbow.active, 3);
-      return true;
+      newBlock();
+      block = ctx.state.block;
     }
 
     // Жёсткая привязка: тир кирки должен соответствовать лиге блока
@@ -329,8 +328,12 @@ window.MineTapMechanics = (function () {
       els.oreBlock.classList.add('block-break');
       setTimeout(() => {
         try {
-          els.oreBlock.classList.remove('block-break');
-          newBlock();
+          // Если блок уже респаунился по тапу — не трогаем ни классы, ни HP:
+          // block-break может принадлежать слому следующего блока
+          if (st.block === brokenBlock) {
+            els.oreBlock.classList.remove('block-break');
+            newBlock();
+          }
         } catch (e) {
           // Если респавн упал с исключением — принудительно воскрешаем блок,
           // иначе dead-флаг и opacity:0 зависнут навсегда
