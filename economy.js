@@ -42,7 +42,7 @@ window.MineTapEconomy = (function () {
     { id: 'power',   label: '⚡ x2 Урон кирки (10 мин)', icon: '⚡', short: 'x2 УРОН', w: 120 },
     { id: 'speed',   label: '🚀 x2 Автодобыча (15 мин)', icon: '🚀', short: 'x2 ДОХОД', w: 100 },
     { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА', w: 130 },
-    { id: 'rainbow', label: '🌈 Радужная руда (3 блока)', icon: '🌈', short: 'РАДУГА', w: 80 },
+    { id: 'rainbow', label: '🌈 Радужная руда (20 сек)', icon: '🌈', short: 'РАДУГА', w: 80 },
     { id: 'ore2',    label: '🟡 x2 Руда (2–3 мин)', icon: '🟡', short: 'x2 РУДА', w: 70 },
     { id: 'mega',    label: '💎 x3 Всё (5 мин)', icon: '💎', short: 'x3 БУСТ', w: 60 },
     { id: 'ore3',    label: '🔥 x3 Руда (1 мин)', icon: '🔥', short: 'x3 РУДА', w: 40 },
@@ -543,10 +543,10 @@ window.MineTapEconomy = (function () {
       case 'crit': setBoost('critUntil', 2); return 0;                  // Крит x2 2 мин
       case 'rainbow':
         if (window.MineTapMechanics && MineTapMechanics.requestRainbowBlocks) {
-          MineTapMechanics.requestRainbowBlocks(3);
+          MineTapMechanics.requestRainbowBlocks();
         } else {
           st.boosts = st.boosts || {};
-          st.boosts.rainbowBlocks = (st.boosts.rainbowBlocks || 0) + 3;
+          st.boosts.rainbowBlocks = 1;
         }
         return 0;
       case 'finish':
@@ -691,7 +691,7 @@ window.MineTapEconomy = (function () {
 
     // Рулетка
     const tickets = ctx.state.rouletteTickets || 0;
-    list.appendChild(sectionTitle('🎡 РУЛЕТКА (🎟️ билеты или ' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + ' пёрлы)'));
+    list.appendChild(sectionTitle('🎡 РУЛЕТКА'));
     const rouletteCard = document.createElement('div');
     rouletteCard.className = 'card market-roulette';
     rouletteCard.innerHTML =
@@ -711,7 +711,7 @@ window.MineTapEconomy = (function () {
     rouletteCard.querySelector('#btnRoulette').addEventListener('click', (e) => spinRoulette(e.target));
 
     // Сундуки
-    list.appendChild(sectionTitle('📦 ШАХТЁРСКИЕ СУНДУКИ (сжигание руды)'));
+    list.appendChild(sectionTitle('📦 ШАХТЁРСКИЕ СУНДУКИ'));
     for (const crate of CRATES) {
       const afford = Math.floor(ctx.state.balance || 0) >= crate.cost;
       const card = document.createElement('div');
