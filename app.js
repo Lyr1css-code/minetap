@@ -2075,6 +2075,41 @@
     if (window.MineTapSocial) MineTapSocial.init(window.MineTap);
   } catch (e) { console.warn('[modules] init failed', e); }
 
+  // ---------- Автообновление ----------
+  // Telegram WebView агрессивно кэширует index.html: раз в минуту
+  // запрашиваем свежую страницу (cache:'reload' обходит HTTP-кэш) и,
+  // если на сервере новее ?v= — перезагружаемся. Защита от цикла
+  // перезагрузок при частичном деплое — не чаще раза в 60с.
+  function appAssetVersion() {
+    // точное совпадение '/app.js' — 'telegram-web-app.js' тоже содержит 'app.js'
+    const scripts = document.querySelectorAll('script[src]');
+    for (let i = 0; i < scripts.length; i++) {
+      const src = scripts[i].src || '';
+      if (src.indexOf('/app.js') < 0) continue;
+      const m = src.match(/[?&]v=(\d+)/);
+      if (m) return parseInt(m[1], 10);
+    }
+    return 0;
+  }
+  function checkForUpdate() {
+    try {
+      const last = parseInt(sessionStorage.getItem('mt_update_reload') || '0', 10);
+      if (Date.now() - last < 60000) return;
+      fetch('index.html', { cache: 'reload' }).then(function (r) { return r.text(); }).then(function (html) {
+        const m = html.match(/app\.js\?v=(\d+)/);
+        if (m && parseInt(m[1], 10) > appAssetVersion()) {
+          sessionStorage.setItem('mt_update_reload', String(Date.now()));
+          location.reload();
+        }
+      }).catch(function () { /* офлайн — игнорируем */ });
+    } catch (e) { /* sessionStorage может быть недоступен */ }
+  }
+  setTimeout(checkForUpdate, 8000);
+  setInterval(checkForUpdate, 60000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) checkForUpdate();
+  });
+
   // Ждём профиль из облака (макс. 8 сек), затем офлайн-доход и старт
   Promise.race([initCloud(), new Promise((r) => setTimeout(r, 8000))]).then(() => {
     checkSubscription(); // гейт: подписка на канал
