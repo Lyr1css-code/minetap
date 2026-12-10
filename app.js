@@ -931,6 +931,20 @@
     const pt = $('pearlsTop');
     if (pt) pt.innerHTML = pearlIcon(14) + ' <span>' + (state.pearls || 0) + '</span>';
     renderLeague();
+    scheduleLeaderboardRefresh();
+  }
+
+  // Живое обновление топа: пока открыта вкладка «Друзья», при изменении
+  // баланса перезапрашиваем лидерборд (debounce 2.5с, только при смене суммы)
+  let lbTimer = null, lbLastBal = -1;
+  function scheduleLeaderboardRefresh() {
+    const scr = $('screen-friends');
+    if (!scr || !scr.classList.contains('active')) return;
+    const b = Math.floor(state.balance || 0);
+    if (b === lbLastBal) return;
+    lbLastBal = b;
+    if (lbTimer) clearTimeout(lbTimer);
+    lbTimer = setTimeout(() => { lbTimer = null; loadLeaderboard(); }, 2500);
   }
 
   // v34: энергии нет — этот вызов обновляет HP-бару блока через mechanics.refresh()
@@ -1292,7 +1306,29 @@
         return;
       }
 
-      data.forEach((p, i) => {
+      // Единая метрика для своего игрока — живой state.balance (синхронизирован
+      // с players.balance через sync_ore_delta/spend_balance/dbUpsert). Серверная
+      // строка может отставать внутри сессии — подменяем её локальной правдой,
+      // пересортировываем и при необходимости добавляем свою строку.
+      const myBalance = Math.floor(state.balance || 0);
+      const rows = data.map((p) => Object.assign({}, p));
+      const meIdx = rows.findIndex((p) => p.tg_id === tgId);
+      if (meIdx >= 0) {
+        rows[meIdx].balance = myBalance;
+      } else if (myBalance > 0) {
+        rows.push({
+          tg_id: tgId,
+          first_name: playerName,
+          username: user ? user.username : null,
+          balance: myBalance,
+          nether_stars: state.netherStars || 0,
+        });
+      }
+      rows.sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+      const top = rows.slice(0, 10);
+      const meInTop = top.some((p) => p.tg_id === tgId);
+
+      top.forEach((p, i) => {
         const name = p.first_name
           || (p.username ? '@' + p.username : 'Шахтёр #' + String(p.tg_id).slice(-4));
         const rank = i < 3 ? LB_MEDALS[i] : '#' + (i + 1);
@@ -1312,6 +1348,20 @@
           '<div class="lb-score">' + fmt(p.balance) + ' <img class="inline-icon" src="' + lg.item + '"></div>';
         list.appendChild(card);
       });
+
+      // Закреплённая карточка «Вы» — если свой баланс не вошёл в топ-10
+      if (!meInTop && myBalance > 0) {
+        const lg = leagueFromBalance(myBalance);
+        const card = document.createElement('div');
+        card.className = 'card lb-row me lb-me';
+        card.innerHTML =
+          '<div class="lb-avatar">' + escapeHtml(avatarLetter) + '</div>' +
+          '<img class="lb-league" src="' + lg.item + '" title="' + escapeHtml(lg.name) + '">' +
+          '<div class="lb-rank rn">#' + (rows.findIndex((p) => p.tg_id === tgId) + 1) + '</div>' +
+          '<div class="lb-name">' + escapeHtml(playerName) + ' <span class="lb-you">(вы)</span></div>' +
+          '<div class="lb-score">' + fmt(myBalance) + ' <img class="inline-icon" src="' + lg.item + '"></div>';
+        list.appendChild(card);
+      }
     } catch (e) {
       console.error('[supabase] leaderboard failed', e);
       list.innerHTML = '<div class="card"><div class="card-info"><div class="card-desc">Не удалось загрузить топ</div></div></div>';
