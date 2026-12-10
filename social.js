@@ -254,16 +254,19 @@ window.MineTapSocial = (function () {
       const { data, error } = await ctx.sb.rpc('deal_boss_damage', {
         p_user_id: ctx.tgId, p_damage: damage,
       });
-      if (error) { toast('Босс-рейд недоступен на сервере'); return; }
-      if (data && data.ok) {
-        bossInfo = data;
-        ctx.state.boss.myDamage = data.my_damage || ctx.state.boss.myDamage;
+      // Успех = нет error и нет явного отказа (ok:false/success:false/error).
+      // data=null — RPC без return всё равно закоммитил урон.
+      const bossRejected = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!error && !bossRejected) {
+        bossInfo = data || bossInfo;
+        ctx.state.boss.myDamage = (data && data.my_damage) || ctx.state.boss.myDamage;
         ctx.logLocalTx('boss', 'Урон по Обсидиановому Монолиту', 0);
         renderBossModal();
         haptic('light');
-        const hpLeft = data.hp_left !== undefined ? data.hp_left : data.hp;
+        const hpLeft = data && (data.hp_left !== undefined ? data.hp_left : data.hp);
         if (typeof hpLeft === 'number' && hpLeft <= 0) onBossDefeated();
-      } else toast(data.error || 'Удар не прошёл');
+      } else toast((data && data.error) || 'Удар не прошёл');
     } finally { btn.disabled = false; }
   }
 
@@ -405,7 +408,8 @@ window.MineTapSocial = (function () {
     }
     // Побеждённый босс — без ударов, трещин и свечения
     const defeated = isBossDefeated();
-    if (block) block.classList.toggle('boss-dead', defeated);
+    const bossBlockEl = $('bossBlock');
+    if (bossBlockEl) bossBlockEl.classList.toggle('boss-dead', defeated);
     const myDmg = (bossInfo && bossInfo.my_damage) || (ctx.state.boss && ctx.state.boss.myDamage) || 0;
     const dmgEl = $('bossMyDmg');
     if (dmgEl) dmgEl.textContent = 'Твой урон: ' + ctx.fmt(myDmg);
@@ -510,12 +514,14 @@ window.MineTapSocial = (function () {
         p_user_id: Number(ctx.tgId),
         p_damage: dmg,
       });
-      if (!error && data && data.ok) {
-        bossInfo = data;
-        if (ctx.state.boss) ctx.state.boss.myDamage = data.my_damage || ctx.state.boss.myDamage;
+      const bossRejected = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!error && !bossRejected) {
+        if (data) bossInfo = data;
+        if (ctx.state.boss && data && data.my_damage) ctx.state.boss.myDamage = data.my_damage;
         syncBossState();
         updateBossHud();
-        const hpLeft = data.hp_left !== undefined ? data.hp_left : data.hp;
+        const hpLeft = data && (data.hp_left !== undefined ? data.hp_left : data.hp);
         if (typeof hpLeft === 'number' && hpLeft <= 0) onBossDefeated();
       } else {
         bossDamageBuffer += dmg; // вернём в буфер при ошибке

@@ -10,6 +10,19 @@
     if (tg.setHeaderColor) tg.setHeaderColor('#0b0d13');
     if (tg.setBackgroundColor) tg.setBackgroundColor('#0b0d13');
     if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+    // Старые клиенты Telegram (напр. v6.0) не поддерживают HapticFeedback —
+    // оборачиваем все методы, чтобы они не роняли обработчики ложными ошибками
+    if (tg.HapticFeedback) {
+      ['impactOccurred', 'notificationOccurred', 'selectionChanged'].forEach((m) => {
+        const orig = tg.HapticFeedback[m];
+        if (typeof orig === 'function') {
+          tg.HapticFeedback[m] = function () {
+            try { return orig.apply(tg.HapticFeedback, arguments); }
+            catch (e) { /* метод недоступен в этой версии — молча пропускаем */ }
+          };
+        }
+      });
+    }
     if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
   }
 
@@ -217,15 +230,31 @@
           }
           return; // сетевая ошибка — дельта списания уйдёт через dbUpsert
         }
-        if (data && data.ok) {
+        // Успех = нет error и нет явного отказа. data=null/{} тоже успех —
+        // RPC без return всё равно коммитит списание. Раньше data.ok===true
+        // был обязателен: «молчаливый» успех откатывал покупку локально.
+        const rejected = !!(data && (data.ok === false || data.success === false ||
+          (typeof data.error === 'string' && data.error)));
+        if (!rejected) {
           // Сервер подтвердил списание: new_balance — новая серверная правда.
-          // Наше локальное списание уже «погашено» этим RPC, поэтому добавляем
-          // amount обратно к pending-дельте, иначе adoptServerBalance вычтет дважды
-          const pending = state.balance - serverBalance + amount;
-          serverBalance = data.new_balance;
-          state.balance = data.new_balance + pending;
-          save();
-          renderHeader();
+          // Если RPC не вернул баланс — читаем свежий из players (он уже после
+          // списания). Наше локальное списание «гасится» добавлением amount
+          // к pending-дельте, иначе adoptServerBalance-математика вычтет дважды.
+          let nb = data && typeof data.new_balance === 'number' ? data.new_balance : null;
+          if (nb === null) {
+            try {
+              const { data: pd } = await sb.from('players').select('balance')
+                .eq('tg_id', tgId).maybeSingle();
+              if (pd && typeof pd.balance === 'number') nb = pd.balance;
+            } catch (e) { /* сети нет — разрулит dbUpsert-дельта */ }
+          }
+          if (nb !== null) {
+            const pending = state.balance - serverBalance + amount;
+            serverBalance = nb;
+            state.balance = nb + pending;
+            save();
+            renderHeader();
+          }
           return;
         }
         // Сервер отклонил списание — откатываем локальное списание
@@ -486,8 +515,10 @@
 
   function notifyDaily(reward, streak) {
     const msg = '🎁 Получено +' + fmt(reward) + ' за День ' + streak + '!';
-    if (tg && tg.showPopup) tg.showPopup({ message: msg });
-    else showToast(msg);
+    try {
+      if (tg && tg.showPopup) { tg.showPopup({ message: msg }); return; }
+    } catch (e) { /* WebAppMethodUnsupported в старых клиентах — фолбэк на тост */ }
+    showToast(msg);
   }
 
   let dailyBusy = false;
@@ -1352,6 +1383,7 @@
     check_create: '🎟️', check_claim: '🎟️', check_cancel: '🎟️',
     daily: '🎁', referral: '🎁', upgrade: '⚒️',
     prestige: '⭐', crate: '📦', boss: '⚔️', quest: '📋', roulette: '🎡',
+    purchase: '💸', spend: '💸',
   };
 
   function logLocalTx(type, title, amount) {
@@ -1375,10 +1407,11 @@
       created_at: new Date().toISOString(),
     };
     try {
-      let { error } = await sb.from('transactions').insert(Object.assign({ description: title }, base));
+      // Реальная схема transactions: колонка title (description отсутствует —
+      // проверено 42703). Пробуем title, фолбэк на description.
+      let { error } = await sb.from('transactions').insert(Object.assign({ title: title }, base));
       if (error) {
-        // Ретрай на случай, если колонка называется title, а не description
-        const r2 = await sb.from('transactions').insert(Object.assign({ title: title }, base));
+        const r2 = await sb.from('transactions').insert(Object.assign({ description: title }, base));
         error = r2.error;
       }
       if (error) console.error('[supabase] tx insert:', error.message || error);
@@ -1392,7 +1425,10 @@
   let histFilter = 'all';
   let histRows = [];
 
-  function txIcon(type) { return HIST_TYPES[type] || '📒'; }
+  function txIcon(type) {
+    if (type === 'pearl_spend') return pearlIcon(16);
+    return HIST_TYPES[type] || '📒';
+  }
   function txTitle(t) { return t.title || t.description || t.type || 'Операция'; }
 
   function fmtTxDate(iso) {
@@ -1425,8 +1461,14 @@
   function normTxTitle(t) {
     return String(txTitle(t) || '').toLowerCase().replace(/\s+/g, ' ').trim();
   }
+  // Серверный RPC spend_balance пишет type='purchase', локальные списания —
+  // 'upgrade'. Для дедупликации это одна семья «траты».
+  function normTxType(t) {
+    const ty = String(t.type || '');
+    return (ty === 'purchase' || ty === 'spend' || ty === 'buy') ? 'upgrade' : ty;
+  }
   function sameTx(a, b, ignoreTitle) {
-    if (String(a.type || '') !== String(b.type || '')) return false;
+    if (normTxType(a) !== normTxType(b)) return false;
     if (Math.abs((Number(a.amount) || 0) - (Number(b.amount) || 0)) > 0.5) return false;
     const ta = txTimeMs(a), tb = txTimeMs(b);
     if (!ta || !tb || Math.abs(ta - tb) > 4000) return false;
@@ -1651,17 +1693,25 @@
         p_uses: 1,
       });
       if (error) throw error;
-      if (data && data.ok) {
-        if (typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
-        else state.balance -= amount;
-        logLocalTx('check_create', 'Создан чек на ' + fmt(amount), -amount);
-        save();
-        $('checkAmount').value = '';
-        renderHeader();
+      // Успех = нет error и нет явного отказа (ok:false/success:false/error).
+      // null/{} — RPC без return всё равно коммитит чек.
+      const failed = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!failed) {
+        try {
+          const nb = data && (typeof data.new_balance === 'number' ? data.new_balance
+            : (typeof data.balance === 'number' ? data.balance : null));
+          if (nb !== null) adoptServerBalance(nb);
+          else state.balance -= amount;
+        } catch (e) { console.error('[check] balance', e); }
+        try { logLocalTx('check_create', 'Создан чек на ' + fmt(amount), -amount); } catch (e) {}
+        try { save(); } catch (e) {}
+        try { const inp = $('checkAmount'); if (inp) inp.value = ''; } catch (e) {}
+        try { renderHeader(); } catch (e) {}
         showToast('🎟️ Чек создан! Отправь его другу');
-        loadChecks();
+        try { loadChecks(); } catch (e) {}
       } else {
-        showToast((data && data.error) || 'Не удалось создать чек');
+        showToast((data && (data.error || data.message)) || 'Не удалось создать чек');
       }
     } catch (e) {
       console.error('[check] create failed', e);
@@ -1680,15 +1730,19 @@
         p_user_id: Number(tgId),
       });
       if (error) throw error;
-      if (data && data.ok !== false) {
-        if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
-        logLocalTx('check_cancel', 'Чек отменён, руда возвращена', (data && data.amount) || 0);
-        save();
-        renderHeader();
+      const failed = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!failed) {
+        try {
+          if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
+          logLocalTx('check_cancel', 'Чек отменён, руда возвращена', (data && data.amount) || 0);
+          save();
+          renderHeader();
+        } catch (e) {}
         showToast('🎟️ Чек отменён — руда возвращена');
-        loadChecks();
+        try { loadChecks(); } catch (e) {}
       } else {
-        showToast((data && data.error) || 'Не удалось отменить чек');
+        showToast((data && (data.error || data.message)) || 'Не удалось отменить чек');
       }
     } catch (e) {
       console.error('[check] cancel failed', e);
@@ -1709,14 +1763,18 @@
         p_username: u.username || '',
       });
       if (error) throw error;
-      if (data && data.ok) {
-        if (typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
-        logLocalTx('check_claim', 'Активирован чек на ' + fmt(data.amount || 0), data.amount || 0);
-        save();
-        renderAll();
-        showToast('🎁 Чек активирован: +' + fmt(data.amount || 0) + ' руды!');
+      const failed = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!failed) {
+        try {
+          if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
+          logLocalTx('check_claim', 'Активирован чек на ' + fmt(data.amount || 0), data.amount || 0);
+          save();
+          renderAll();
+        } catch (e) {}
+        showToast('🎁 Чек активирован: +' + fmt((data && data.amount) || 0) + ' руды!');
       } else {
-        showToast((data && data.error) || 'Чек недействителен');
+        showToast((data && (data.error || data.message)) || 'Чек недействителен');
       }
     } catch (e) {
       console.warn('[check] claim failed', e);

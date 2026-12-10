@@ -159,7 +159,7 @@ window.MineTapEconomy = (function () {
     if ((ctx.state.pearls || 0) < cost) { toast('Нужно ' + cost + ' 🟣 Эндер-пёрлов!'); return; }
     ctx.state.pearls -= cost;
     ctx.state.enchants[def.id] = lvl + 1;
-    ctx.logLocalTx('upgrade', 'Зачарование: ' + def.name + ' → ур. ' + (lvl + 1), 0);
+    ctx.logLocalTx('pearl_spend', 'Зачарование: ' + def.name + ' → ур. ' + (lvl + 1), -cost);
     haptic('success');
     ctx.save();
     if (ctx.dbUpsert) ctx.dbUpsert(); // зачарования сразу в БД
@@ -490,6 +490,8 @@ window.MineTapEconomy = (function () {
       }
       ctx.state.pearls -= 1;
       ctx.save(); // пёрл списан сразу — анимация только показывает результат
+      ctx.logLocalTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
+      if (ctx.logRemoteTx) ctx.logRemoteTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
       await playRouletteAnim(prize); // ждём «ЗАБРАТЬ»
       const oreAmt = applyRoulettePrize(prize) || 0;
       const txTitle = prize === 'jackpot'
