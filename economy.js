@@ -13,7 +13,9 @@ window.MineTapEconomy = (function () {
     { id: 'magnet', name: 'Магнит пёрлов',     icon: '🧲', max: 3, costs: [5, 10, 15],        desc: '0.5%/ур. — 1 🟣 при сломе в Алмазной+ лиге' },
   ];
 
-  const PRESTIGE_COST = 500000000; // 500M руды + Незеритовая лига
+  // Порог престижа: 10M за первое перерождение, далее x2.5 за каждую звезду
+  const PRESTIGE_BASE = 10000000;
+  const PRESTIGE_GROWTH = 2.5;
 
   const QUESTS = [
     { id: 'q_blocks',   icon: '⛏️', title: 'Сломать 50 блоков руды', need: 50, stat: 'blocks',  rewardMult: 25, rewardItem: 'ore' },
@@ -195,8 +197,11 @@ window.MineTapEconomy = (function () {
   }
 
   // ---------- Престиж ----------
+  function prestigeCost() {
+    return Math.floor(PRESTIGE_BASE * Math.pow(PRESTIGE_GROWTH, ctx.state.netherStars || 0));
+  }
   function prestigeEligible() {
-    return ctx.leagueIndex() === 5 && ctx.state.balance >= PRESTIGE_COST;
+    return ctx.leagueIndex() === 5 && ctx.state.balance >= prestigeCost();
   }
 
   function renderPrestige(list) {
@@ -211,7 +216,7 @@ window.MineTapEconomy = (function () {
         '<div class="card-desc">Сброс руды, кирки и зданий → +1 ⭐ Звезда Нижнего мира (+50% ко всему доходу). У вас: ' + stars + ' ⭐</div>' +
       '</div>' +
       '<button class="btn buy-btn" id="btnPrestige" ' + (eligible ? '' : 'disabled') + '>' +
-        (eligible ? 'ПЕРЕРОДИТЬСЯ' : (ctx.leagueIndex() < 5 ? 'НУЖЕН НЕЗЕРИТ' : '500M РУДЫ')) +
+        (eligible ? 'ПЕРЕРОДИТЬСЯ' : (ctx.leagueIndex() < 5 ? 'НУЖЕН НЕЗЕРИТ' : ctx.fmt(prestigeCost()) + ' РУДЫ')) +
       '</button>';
     list.appendChild(card);
     const btn = card.querySelector('#btnPrestige');
