@@ -160,7 +160,7 @@
     boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0,
               ore2Until: 0, ore3Until: 0, autoUntil: 0, critUntil: 0 },
     block: null,                       // {hp,maxHp,leagueIdx} — текущее ломаемое
-    boss: { hp: 10000000, myDamage: 0 },
+    boss: { hp: 10000000, myDamage: 0, defeatedRaidDate: '', rewardRaidDate: '' },
   };
 
   // Серверный баланс и несинхронизированная дельта (см. dbUpsert)
@@ -592,6 +592,10 @@
         ore3: state.boosts.ore3Until || 0,
         auto: state.boosts.autoUntil || 0,
         crit: state.boosts.critUntil || 0,
+        // Босс-рейд: jsonb-колонка active_boosts — лишние ключи безопасны,
+        // schema-миграция не нужна. defeated/reward по дате рейда.
+        boss_defeated: (state.boss && state.boss.defeatedRaidDate) || '',
+        boss_reward: (state.boss && state.boss.rewardRaidDate) || '',
       },
     };
   }
@@ -739,6 +743,12 @@
         state.boosts.ore3Until = data.active_boosts.ore3 || 0;
         state.boosts.autoUntil = data.active_boosts.auto || 0;
         state.boosts.critUntil = data.active_boosts.crit || 0;
+        if (data.active_boosts.boss_defeated && state.boss) {
+          state.boss.defeatedRaidDate = data.active_boosts.boss_defeated;
+        }
+        if (data.active_boosts.boss_reward && state.boss) {
+          state.boss.rewardRaidDate = data.active_boosts.boss_reward;
+        }
       }
     } catch (e) { console.warn('[supabase] init failed', e); }
   }
@@ -779,7 +789,7 @@
           block: (data.block && data.block.dead !== true && data.block.hp > 0 &&
             isFinite(data.block.hp) && isFinite(data.block.maxHp) && data.block.maxHp > 0)
             ? data.block : null,
-          boss: data.boss || { hp: 10000000, myDamage: 0 },
+          boss: data.boss || { hp: 10000000, myDamage: 0, defeatedRaidDate: '', rewardRaidDate: '' },
         });
         if ((state.upgrades.regen || 0) > 100) state.upgrades.regen = 100;
         // Миграция старого локального дейли-ключа: если сегодня уже забирали — блокируем на 24ч

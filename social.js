@@ -17,6 +17,154 @@ window.MineTapSocial = (function () {
   let bossInfo = null;    // кэш босс-рейда
   let invitedList = [];
 
+  // ---------- Дневной цикл босса (reset строго в 00:00 серверных суток) ----------
+  // Единый стандарт — raid_date в boss_raids = UTC-дата (YYYY-MM-DD),
+  // тот же ключ использует loadBoss. Босс «побеждён» до смены этой даты.
+  function raidTodayKey() { return new Date().toISOString().slice(0, 10); }
+  function msToNextRaidReset() {
+    const now = new Date();
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function fmtCountdown(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return pad2(Math.floor(s / 3600)) + ':' + pad2(Math.floor((s % 3600) / 60)) + ':' + pad2(s % 60);
+  }
+  function bossSt() {
+    const st = ctx.state;
+    if (!st.boss) st.boss = { hp: BOSS_MAX_HP, myDamage: 0, defeatedRaidDate: '', rewardRaidDate: '' };
+    if (st.boss.defeatedRaidDate === undefined) st.boss.defeatedRaidDate = '';
+    if (st.boss.rewardRaidDate === undefined) st.boss.rewardRaidDate = '';
+    return st.boss;
+  }
+  function isBossDefeated() {
+    const st = bossSt();
+    if (st.defeatedRaidDate && st.defeatedRaidDate === raidTodayKey()) return true;
+    // Серверный HP = 0 для сегодняшнего рейда — побеждён даже без локального флага
+    const info = bossInfo;
+    if (info) {
+      const rdate = info.raid_date || raidTodayKey();
+      const hpLeft = info.hp_left !== undefined ? info.hp_left : info.hp;
+      if (rdate === raidTodayKey() && typeof hpLeft === 'number' && hpLeft <= 0) return true;
+    }
+    return false;
+  }
+  // Сброс флагов при наступлении нового raid_date (00:00 UTC)
+  function checkBossDayReset() {
+    const st = bossSt();
+    const today = raidTodayKey();
+    if ((st.defeatedRaidDate && st.defeatedRaidDate !== today) ||
+        (st.rewardRaidDate && st.rewardRaidDate !== today)) {
+      st.defeatedRaidDate = '';
+      st.rewardRaidDate = '';
+      st.hp = BOSS_MAX_HP;
+      bossInfo = null;
+      ctx.save();
+      if (ctx.dbUpsert) ctx.dbUpsert();
+      loadBoss().then(() => updateBossHud());
+    }
+  }
+  let bossTickInt = null;
+  function bossTick() {
+    checkBossDayReset();
+    updateBossTimer();
+  }
+  function ensureBossTick() {
+    if (!bossTickInt) bossTickInt = setInterval(bossTick, 1000);
+  }
+
+  // ---------- Награда за победу ----------
+  function bossRewardShare() {
+    const info = bossInfo;
+    const max = info && info.max_hp ? info.max_hp : BOSS_MAX_HP;
+    const mine = (info && info.my_damage) || bossSt().myDamage || 0;
+    return max > 0 ? mine / max : 0;
+  }
+  function bossPearlPrize() {
+    // Место в топ-3 по raid-таблице, иначе — по доле урона (как в призовом фонде)
+    const top = (bossInfo && bossInfo.top3) || [];
+    for (let i = 0; i < top.length; i++) {
+      const t = top[i];
+      if ((ctx.tgId != null && t.tg_id === ctx.tgId) ||
+          (ctx.playerName && t.name === ctx.playerName)) {
+        return i === 0 ? 5 : i === 1 ? 3 : 2;
+      }
+    }
+    const share = bossRewardShare();
+    return share >= 0.01 ? 1 : 0;
+  }
+  function grantBossReward() {
+    const st = bossSt();
+    const key = raidTodayKey();
+    if (st.rewardRaidDate === key) return null; // уже выдана — защита от дабла
+    st.rewardRaidDate = key;
+    // Крупный мешок текущей руды: 60–100 «блоков» ручной награды
+    const mr = Math.max(1, Math.floor(ctx.manualReward ? ctx.manualReward() : 1));
+    const oreAmt = Math.floor(mr * (60 + Math.random() * 40));
+    const pearls = bossPearlPrize();
+    ctx.earnOre(oreAmt);
+    if (pearls > 0) ctx.state.pearls = (ctx.state.pearls || 0) + pearls;
+    const desc = 'Победа над боссом: +' + ctx.fmt(oreAmt) + ' руды' +
+      (pearls ? ' + ' + pearls + ' 🟣' : '');
+    if (ctx.logLocalTx) ctx.logLocalTx('boss', desc, oreAmt);
+    if (ctx.logRemoteTx) ctx.logRemoteTx('boss', desc, oreAmt);
+    ctx.save();
+    if (ctx.dbUpsert) ctx.dbUpsert();
+    return { ore: oreAmt, pearls: pearls };
+  }
+
+  // Модалка выпадения награды — в стиле сцены открытия сундука
+  function showBossVictory(reward) {
+    const old = $('bossLootOverlay');
+    if (old) old.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'anim-overlay';
+    overlay.id = 'bossLootOverlay';
+    const oreImg = ctx.curLeague && ctx.curLeague().ore
+      ? '<img src="' + ctx.curLeague().ore + '" alt="" style="width:52px;height:52px">' : '💰';
+    const pearlIcon = ctx.pearlIcon ? ctx.pearlIcon(20) : '🟣';
+    overlay.innerHTML =
+      '<div class="rx-result boss-loot">' +
+        '<div class="rx-ico-big">' + oreImg + '</div>' +
+        '<div class="rx-label">🏆 БОСС ПОВЕРЖЕН!</div>' +
+        '<div class="boss-loot-desc">+' + ctx.fmt(reward.ore) + ' руды' +
+          (reward.pearls ? ' • +' + reward.pearls + ' ' + pearlIcon + ' пёрл' + (reward.pearls > 1 ? 'ов' : '') : '') + '</div>' +
+        '<button class="btn btn-primary" id="bossLootClaim">ЗАБРАТЬ</button>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    if (ctx.haptic) ctx.haptic('success');
+    const close = () => overlay.remove();
+    overlay.querySelector('#bossLootClaim').addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    setTimeout(close, 6000);
+  }
+
+  function onBossDefeated() {
+    const st = bossSt();
+    const key = raidTodayKey();
+    st.defeatedRaidDate = key;
+    ctx.save();
+    if (ctx.dbUpsert) ctx.dbUpsert();
+    bossDamageBuffer = 0;
+    updateBossHud();
+    const reward = grantBossReward();
+    if (reward) showBossVictory(reward);
+    else updateBossTimer();
+  }
+
+  // ---------- Таймер «до нового босса» ----------
+  function updateBossTimer() {
+    const el = $('bossTimer');
+    if (!el) return;
+    if (isBossDefeated()) {
+      el.classList.remove('hidden');
+      el.textContent = '✅ Босс повержен! До нового босса: ' + fmtCountdown(msToNextRaidReset());
+    } else {
+      el.classList.add('hidden');
+      el.textContent = '';
+    }
+  }
+
   // ---------- Приглашённые друзья ----------
   async function loadInvited() {
     if (!ctx.sb || ctx.tgId == null) return;
@@ -69,6 +217,7 @@ window.MineTapSocial = (function () {
   }
 
   async function hitBoss(damage, btn) {
+    if (isBossDefeated()) { toast('Босс уже повержен! Возвращайся после 00:00'); return; }
     if (!ctx.sb || ctx.tgId == null) {
       // Локальный фолбэк — босс хранится в state.boss
       const st = ctx.state.boss;
@@ -76,6 +225,7 @@ window.MineTapSocial = (function () {
       st.hp = Math.max(0, (st.hp || BOSS_MAX_HP) - damage);
       ctx.save();
       renderBossModal();
+      if (st.hp <= 0) onBossDefeated();
       return;
     }
     btn.disabled = true;
@@ -90,6 +240,8 @@ window.MineTapSocial = (function () {
         ctx.logLocalTx('boss', 'Урон по Обсидиановому Монолиту', 0);
         renderBossModal();
         haptic('light');
+        const hpLeft = data.hp_left !== undefined ? data.hp_left : data.hp;
+        if (typeof hpLeft === 'number' && hpLeft <= 0) onBossDefeated();
       } else toast(data.error || 'Удар не прошёл');
     } finally { btn.disabled = false; }
   }
@@ -199,12 +351,15 @@ window.MineTapSocial = (function () {
       pick.innerHTML = pickaxeImgFor(tier, skin);
     }
     updateBossHud();
+    ensureBossTick();
+    checkBossDayReset();
+    updateBossTimer();
     if (!bossBound) {
       bossBound = true;
       block.addEventListener('pointerdown', onBossTap);
       if (!bossFlushTimer) bossFlushTimer = setInterval(flushBossDamage, 1500);
     }
-    loadBoss().then(() => updateBossHud());
+    loadBoss().then(() => { checkBossDayReset(); updateBossHud(); });
   }
 
   function pickaxeImgFor(tier, skin) {
@@ -222,7 +377,13 @@ window.MineTapSocial = (function () {
       fill.style.width = pct.toFixed(1) + '%';
       fill.className = 'block-hp-fill ' + (pct > 50 ? 'hp-high' : pct >= 20 ? 'hp-mid' : 'hp-low');
     }
-    if (txt) txt.textContent = '❤️ ' + ctx.fmt(hp) + ' / ' + ctx.fmt(max) + ' HP';
+    if (txt) {
+      if (isBossDefeated()) txt.textContent = '💀 ПОВЕРЖЕН';
+      else txt.textContent = '❤️ ' + ctx.fmt(hp) + ' / ' + ctx.fmt(max) + ' HP';
+    }
+    // Побеждённый босс — без ударов, трещин и свечения
+    const defeated = isBossDefeated();
+    if (block) block.classList.toggle('boss-dead', defeated);
     const myDmg = (bossInfo && bossInfo.my_damage) || (ctx.state.boss && ctx.state.boss.myDamage) || 0;
     const dmgEl = $('bossMyDmg');
     if (dmgEl) dmgEl.textContent = 'Твой урон: ' + ctx.fmt(myDmg);
@@ -233,7 +394,7 @@ window.MineTapSocial = (function () {
     if (crack) {
       const stage = Math.min(9, Math.max(0, Math.floor((1 - pct / 100) * 10)));
       crack.style.backgroundImage = 'url(assets/cracks/stage_' + stage + '.png)';
-      crack.style.opacity = pct < 100 ? '0.85' : '0';
+      crack.style.opacity = (pct < 100 && !defeated) ? '0.85' : '0';
     }
     const topEl = $('bossTop3');
     if (topEl) {
@@ -242,6 +403,7 @@ window.MineTapSocial = (function () {
         ? top.map((t, i) => '<div class="boss-top-row"><span>' + ['🥇', '🥈', '🥉'][i] + ' ' + esc(t.name || 'Шахтёр') + '</span><b>' + ctx.fmt(t.damage) + '</b></div>').join('')
         : '<div class="card-desc">Топ-3 появится после первых ударов</div>';
     }
+    updateBossTimer();
   }
 
   const BOSS_PIXELS = ['#9333ea', '#c084fc', '#e879f9', '#7c3aed', '#d8b4fe'];
@@ -288,6 +450,7 @@ window.MineTapSocial = (function () {
   }
 
   function onBossTap(e) {
+    if (isBossDefeated()) { e.preventDefault(); return; } // урон остановлен — только статус победы
     const block = $('bossBlock');
     if (!block) return;
     const r = block.getBoundingClientRect();
@@ -305,6 +468,11 @@ window.MineTapSocial = (function () {
     updateBossHud();
     if (ctx.haptic) ctx.haptic('light');
     e.preventDefault();
+    // Добивание до 0 HP — сразу фиксируем победу, дальше урон блокируется
+    const hpNow = bossInfo && typeof bossInfo.hp_left === 'number'
+      ? bossInfo.hp_left
+      : (ctx.state.boss ? ctx.state.boss.hp : BOSS_TAB_HP_FALLBACK);
+    if (hpNow <= 0) onBossDefeated();
   }
 
   async function flushBossDamage() {
@@ -321,6 +489,8 @@ window.MineTapSocial = (function () {
         bossInfo = data;
         if (ctx.state.boss) ctx.state.boss.myDamage = data.my_damage || ctx.state.boss.myDamage;
         updateBossHud();
+        const hpLeft = data.hp_left !== undefined ? data.hp_left : data.hp;
+        if (typeof hpLeft === 'number' && hpLeft <= 0) onBossDefeated();
       } else {
         bossDamageBuffer += dmg; // вернём в буфер при ошибке
       }
