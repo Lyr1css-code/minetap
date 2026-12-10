@@ -1719,10 +1719,10 @@
   function saveMyChecksLocal(list) {
     try { localStorage.setItem(MY_CHECKS_KEY, JSON.stringify((list || []).slice(0, 20))); } catch (e) {}
   }
-  function addMyCheckLocal(code, amount) {
+  function addMyCheckLocal(code, perUse, uses) {
     if (!code) return;
     const list = myChecksLocal().filter((c) => c.code !== code);
-    list.unshift({ code: code, amount: amount || 0, created_at: Date.now() });
+    list.unshift({ code: code, per: perUse || 0, uses: uses || 1, created_at: Date.now() });
     saveMyChecksLocal(list);
   }
   function removeMyCheckLocal(code) {
@@ -1750,7 +1750,7 @@
       .filter((c) => !serverCodes[c.code])
       .map((c) => ({
         code: c.code, status: 'active', creator_id: tgId,
-        amount_per_use: c.amount || 0, max_uses: 1, used_count: 0,
+        amount_per_use: c.per || c.amount || 0, max_uses: c.uses || 1, used_count: 0,
         created_at: c.created_at || Date.now(), _local: true,
       }));
     rows = rows.concat(localRows);
@@ -1782,9 +1782,11 @@
   let checkBusy = false;
   async function createCheck() {
     if (checkBusy || !sb || tgId == null) return;
-    const amount = Math.floor(Number($('checkAmount').value) || 0);
-    if (amount <= 0) { showToast('Введи сумму чека'); return; }
-    if (amount > state.balance) { showToast('Недостаточно руды'); return; }
+    const amount = Math.floor(Number($('checkAmount').value) || 0); // сумма за 1 активацию
+    const uses = Math.min(10, Math.max(1, Math.floor(Number($('checkUses') && $('checkUses').value) || 1)));
+    const total = amount * uses;
+    if (amount <= 0) { showToast('Введи сумму за активацию'); return; }
+    if (total > state.balance) { showToast('Недостаточно руды: нужно ' + fmt(total) + ' (' + fmt(amount) + ' × ' + uses + ')'); return; }
     checkBusy = true;
     const btn = $('btnCreateCheck');
     btn.disabled = true;
@@ -1793,7 +1795,7 @@
       const { data, error } = await sb.rpc('create_check', {
         p_amount: amount,
         p_creator_id: Number(tgId),
-        p_uses: 1,
+        p_uses: uses,
       });
       if (error) throw error;
       // Успех = нет error и нет явного отказа (ok:false/success:false/error).
@@ -1805,10 +1807,10 @@
           const nb = data && (typeof data.new_balance === 'number' ? data.new_balance
             : (typeof data.balance === 'number' ? data.balance : null));
           if (nb !== null) adoptServerBalance(nb);
-          else state.balance -= amount;
+          else state.balance -= total; // локальное списание amount×uses
         } catch (e) { console.error('[check] balance', e); }
-        try { logLocalTx('check_create', 'Создан чек на ' + fmt(amount), -amount); } catch (e) {}
-        try { addMyCheckLocal(data && data.code, data && (data.amount || amount)); } catch (e) {}
+        try { logLocalTx('check_create', 'Создан чек на ' + fmt(total) + ' (' + fmt(amount) + ' × ' + uses + ')', -total); } catch (e) {}
+        try { addMyCheckLocal(data && data.code, data && (data.amount || amount), data && (data.uses || uses)); } catch (e) {}
         try { save(); } catch (e) {}
         try { const inp = $('checkAmount'); if (inp) inp.value = ''; } catch (e) {}
         try { renderHeader(); } catch (e) {}
