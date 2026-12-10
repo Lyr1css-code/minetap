@@ -1696,7 +1696,7 @@
       }
     } catch (e) {
       console.error('[transfer] failed', e);
-      showToast('Ошибка перевода — попробуй позже');
+      showToast('Ошибка перевода: ' + ((e && e.message) || 'нет связи — попробуй позже'));
     } finally {
       transferBusy = false;
       btn.disabled = false;
@@ -1709,18 +1709,53 @@
     return 'https://t.me/share/url?url=' + encodeURIComponent(link) +
       '&text=' + encodeURIComponent('🎁 Лови чек на ' + fmt(amount) + ' руды в MineTap!');
   }
+  // RLS на public.checks запрещает SELECT создателю — список читаем
+  // из локального кэша (код сохраняется при создании), отмена/шеринг
+  // идут через RPC и работают. Серверные строки мёржим, если RLS откроют.
+  const MY_CHECKS_KEY = 'mineTapMyChecks';
+  function myChecksLocal() {
+    try { return JSON.parse(localStorage.getItem(MY_CHECKS_KEY)) || []; } catch (e) { return []; }
+  }
+  function saveMyChecksLocal(list) {
+    try { localStorage.setItem(MY_CHECKS_KEY, JSON.stringify((list || []).slice(0, 20))); } catch (e) {}
+  }
+  function addMyCheckLocal(code, amount) {
+    if (!code) return;
+    const list = myChecksLocal().filter((c) => c.code !== code);
+    list.unshift({ code: code, amount: amount || 0, created_at: Date.now() });
+    saveMyChecksLocal(list);
+  }
+  function removeMyCheckLocal(code) {
+    saveMyChecksLocal(myChecksLocal().filter((c) => c.code !== code));
+  }
   async function loadChecks() {
     const box = $('checksList');
     if (!box) return;
     if (!sb || tgId == null) { box.innerHTML = ''; return; }
+    let rows = [];
     try {
       const { data, error } = await sb.from('checks')
         .select('code,status,creator_id,amount_per_use,max_uses,used_count,created_at')
         .eq('creator_id', tgId).eq('status', 'active')
         .order('created_at', { ascending: false }).limit(10);
       if (error) throw error;
-      const rows = data || [];
-      if (!rows.length) { box.innerHTML = '<p class="ref-desc" style="margin-top:6px">Активных чеков нет</p>'; return; }
+      rows = data || [];
+    } catch (e) {
+      console.warn('[checks] load failed', e);
+    }
+    // Локальный кэш своих чеков — источник истины при закрытом RLS
+    const serverCodes = {};
+    rows.forEach((c) => { serverCodes[c.code] = true; });
+    const localRows = myChecksLocal()
+      .filter((c) => !serverCodes[c.code])
+      .map((c) => ({
+        code: c.code, status: 'active', creator_id: tgId,
+        amount_per_use: c.amount || 0, max_uses: 1, used_count: 0,
+        created_at: c.created_at || Date.now(), _local: true,
+      }));
+    rows = rows.concat(localRows);
+    if (!rows.length) { box.innerHTML = '<p class="ref-desc" style="margin-top:6px">Активных чеков нет</p>'; return; }
+    {
       box.innerHTML = rows.map((c) => {
         const per = c.amount_per_use || 0;
         const left = Math.max(0, (c.max_uses || 1) - (c.used_count || 0));
@@ -1742,9 +1777,6 @@
       box.querySelectorAll('[data-check-cancel]').forEach((b) => {
         b.addEventListener('click', () => cancelCheck(b.dataset.checkCancel, b));
       });
-    } catch (e) {
-      console.warn('[checks] load failed', e);
-      box.innerHTML = '';
     }
   }
   let checkBusy = false;
@@ -1776,6 +1808,7 @@
           else state.balance -= amount;
         } catch (e) { console.error('[check] balance', e); }
         try { logLocalTx('check_create', 'Создан чек на ' + fmt(amount), -amount); } catch (e) {}
+        try { addMyCheckLocal(data && data.code, data && (data.amount || amount)); } catch (e) {}
         try { save(); } catch (e) {}
         try { const inp = $('checkAmount'); if (inp) inp.value = ''; } catch (e) {}
         try { renderHeader(); } catch (e) {}
@@ -1786,7 +1819,7 @@
       }
     } catch (e) {
       console.error('[check] create failed', e);
-      showToast('Ошибка создания чека');
+      showToast('Ошибка создания чека: ' + ((e && e.message) || 'нет связи'));
     } finally {
       checkBusy = false;
       btn.disabled = false;
@@ -1806,6 +1839,7 @@
       if (!failed) {
         try {
           if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
+          removeMyCheckLocal(code);
           logLocalTx('check_cancel', 'Чек отменён, руда возвращена', (data && data.amount) || 0);
           save();
           renderHeader();
@@ -1817,7 +1851,7 @@
       }
     } catch (e) {
       console.error('[check] cancel failed', e);
-      showToast('Ошибка отмены чека');
+      showToast('Ошибка отмены чека: ' + ((e && e.message) || 'нет связи'));
       if (btn) btn.disabled = false;
     }
   }

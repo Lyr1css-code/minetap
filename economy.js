@@ -278,27 +278,35 @@ window.MineTapEconomy = (function () {
     return ctx.fmt(q.rewardMult * ctx.curLeague().blockReward) + ' ' + ctx.curItem();
   }
 
-  function claimQuest(q) {
+  function claimQuest(q, btn) {
     if (!questDone(q) || questClaimed(q)) return;
+    if (btn) btn.disabled = true; // мгновенная блокировка повторного клика
     ctx.ensureQuestsDay();
     if (!ctx.state.quests.claimed) ctx.state.quests.claimed = {};
     ctx.state.quests.claimed[q.id] = true; // сразу блокируем повторный клик
     let rewardText;
-    if (q.rewardItem === 'pearl' || q.rewardPearls) {
-      const n = q.rewardPearls || 1;
-      ctx.state.pearls = (ctx.state.pearls || 0) + n;
-      rewardText = (ctx.pearlIcon ? ctx.pearlIcon(12) : '') + ' ' + n + ' Эндер-пёрл' + (n > 1 ? 'а' : '');
-    } else {
-      const oreReward = q.rewardMult * ctx.curLeague().blockReward;
-      ctx.earnOre(oreReward);
-      rewardText = '+' + ctx.fmt(oreReward) + ' ' + ctx.curItem();
+    try {
+      if (q.rewardItem === 'pearl' || q.rewardPearls) {
+        const n = q.rewardPearls || 1;
+        ctx.state.pearls = (ctx.state.pearls || 0) + n;
+        rewardText = (ctx.pearlIcon ? ctx.pearlIcon(12) : '') + ' ' + n + ' Эндер-пёрл' + (n > 1 ? 'а' : '');
+      } else {
+        const oreReward = q.rewardMult * ctx.curLeague().blockReward;
+        ctx.earnOre(oreReward);
+        rewardText = '+' + ctx.fmt(oreReward) + ' ' + ctx.curItem();
+      }
+      ctx.logLocalTx('quest', 'Квест: ' + q.title + ' — ' + rewardText, q.rewardItem === 'pearl' ? 0 : q.rewardMult * ctx.curLeague().blockReward);
+      haptic('success');
+      ctx.save();
+      if (ctx.dbUpsert) ctx.dbUpsert(); // quest_progress + баланс/пёрлы сразу в Supabase
+      toast('✅ Квест получен: ' + rewardText);
+    } catch (e) {
+      console.error('[quest] claim failed', e);
+      toast('⚠️ Квест получен, но не удалось обновить данные');
+    } finally {
+      // Перерисовка ВСЕГДА — кнопка мгновенно становится «✅ ПОЛУЧЕНО»
+      try { ctx.renderAll(); } catch (e) { console.error('[quest] render failed', e); }
     }
-    ctx.logLocalTx('quest', 'Квест: ' + q.title + ' — ' + rewardText, q.rewardItem === 'pearl' ? 0 : q.rewardMult * ctx.curLeague().blockReward);
-    haptic('success');
-    ctx.save();
-    if (ctx.dbUpsert) ctx.dbUpsert(); // quest_progress + баланс/пёрлы сразу в Supabase
-    ctx.renderAll();
-    toast('✅ Квест получен: ' + rewardText);
   }
 
   function renderQuests(list) {
@@ -324,7 +332,7 @@ window.MineTapEconomy = (function () {
             : '<button class="btn buy-btn" ' + (done ? '' : 'disabled') + '>ЗАБРАТЬ</button>') +
         '</div>';
       const btn = card.querySelector('button');
-      if (btn) btn.addEventListener('click', () => claimQuest(q));
+      if (btn) btn.addEventListener('click', (e) => claimQuest(q, e.currentTarget));
       list.appendChild(card);
     }
   }
