@@ -40,19 +40,25 @@ window.MineTapSocial = (function () {
   function isBossDefeated() {
     const st = bossSt();
     if (st.defeatedRaidDate && st.defeatedRaidDate === raidTodayKey()) return true;
-    // Серверный HP = 0 для сегодняшнего рейда — побеждён даже без локального флага
+    // Серверный HP = 0 для сегодняшнего рейда — побеждён даже без локального флага.
+    // Но только когда весь накопленный урон уже ушёл на сервер: hp_left
+    // оптимистично уменьшается каждым тапом и может достичь 0 раньше
+    // реальной смерти (буфер 1.5с) — иначе ложный флаг блокировал бы тапы.
     const info = bossInfo;
-    if (info) {
+    if (info && !bossAwaitingHp && bossDamageBuffer <= 0) {
       const rdate = info.raid_date || raidTodayKey();
       const hpLeft = info.hp_left !== undefined ? info.hp_left : info.hp;
       if (rdate === raidTodayKey() && typeof hpLeft === 'number' && hpLeft <= 0) return true;
     }
     return false;
   }
-  // Сброс флагов при наступлении нового raid_date (00:00 UTC)
-  function checkBossDayReset() {
+  // Синхронизация состояния босса — единая точка правды.
+  // Вызывается при загрузке (init), открытии вкладки, каждом тике
+  // (переход через 00:00) и после загрузки рейда с сервера.
+  function syncBossState() {
     const st = bossSt();
     const today = raidTodayKey();
+    // 1) Наступил новый день — сбрасываем флаги и HP
     if ((st.defeatedRaidDate && st.defeatedRaidDate !== today) ||
         (st.rewardRaidDate && st.rewardRaidDate !== today)) {
       st.defeatedRaidDate = '';
@@ -61,12 +67,27 @@ window.MineTapSocial = (function () {
       bossInfo = null;
       ctx.save();
       if (ctx.dbUpsert) ctx.dbUpsert();
-      loadBoss().then(() => updateBossHud());
+      loadBoss().then(() => { syncBossState(); updateBossHud(); });
+      return;
     }
+    // 2) Серковая правда: свежий рейд сегодня с hp>0 — висящий флаг снимаем,
+    //    иначе заблокированные тапы при живом боссе (рассинхрон)
+    const info = bossInfo;
+    if (info && (info.raid_date || today) === today) {
+      const hpLeft = info.hp_left !== undefined ? info.hp_left : info.hp;
+      if (typeof hpLeft === 'number' && hpLeft > 0 && st.defeatedRaidDate === today) {
+        st.defeatedRaidDate = '';
+        ctx.save();
+      }
+    }
+    // 3) Консистентность HP: побеждён → 0 (полоска не должна быть полной),
+    //    жив → гарантированно положительный запас
+    if (isBossDefeated()) st.hp = 0;
+    else if (!(st.hp > 0)) st.hp = BOSS_MAX_HP;
   }
   let bossTickInt = null;
   function bossTick() {
-    checkBossDayReset();
+    syncBossState();
     updateBossTimer();
   }
   function ensureBossTick() {
@@ -288,6 +309,7 @@ window.MineTapSocial = (function () {
   let bossDamageBuffer = 0;
   let bossFlushTimer = null;
   let bossBound = false;
+  let bossAwaitingHp = false; // RPC deal_boss_damage в полёте — hp_left ещё не финален
 
   // 16×16 пиксельная текстура Плачущего обсидиана в стиле Minecraft
   function drawBossTexture() {
@@ -352,14 +374,14 @@ window.MineTapSocial = (function () {
     }
     updateBossHud();
     ensureBossTick();
-    checkBossDayReset();
+    syncBossState();
     updateBossTimer();
     if (!bossBound) {
       bossBound = true;
       block.addEventListener('pointerdown', onBossTap);
       if (!bossFlushTimer) bossFlushTimer = setInterval(flushBossDamage, 1500);
     }
-    loadBoss().then(() => { checkBossDayReset(); updateBossHud(); });
+    loadBoss().then(() => { syncBossState(); updateBossHud(); });
   }
 
   function pickaxeImgFor(tier, skin) {
@@ -468,11 +490,13 @@ window.MineTapSocial = (function () {
     updateBossHud();
     if (ctx.haptic) ctx.haptic('light');
     e.preventDefault();
-    // Добивание до 0 HP — сразу фиксируем победу, дальше урон блокируется
-    const hpNow = bossInfo && typeof bossInfo.hp_left === 'number'
-      ? bossInfo.hp_left
-      : (ctx.state.boss ? ctx.state.boss.hp : BOSS_TAB_HP_FALLBACK);
-    if (hpNow <= 0) onBossDefeated();
+    // Победу фиксируем только по серверному HP (flush/loadBoss) — локальное
+    // оптимистичное hp_left может достичь 0 раньше реальной смерти босса
+    // и поставить ложный defeated-флаг на весь день. Локальный фолбэк
+    // (без Supabase) — там state.boss.hp и есть истина.
+    if ((!ctx.sb || ctx.tgId == null) && ctx.state.boss && ctx.state.boss.hp <= 0) {
+      onBossDefeated();
+    }
   }
 
   async function flushBossDamage() {
@@ -480,6 +504,7 @@ window.MineTapSocial = (function () {
     if (dmg <= 0) return;
     if (!ctx.sb || ctx.tgId == null) { bossDamageBuffer = 0; return; }
     bossDamageBuffer = 0;
+    bossAwaitingHp = true;
     try {
       const { data, error } = await ctx.sb.rpc('deal_boss_damage', {
         p_user_id: Number(ctx.tgId),
@@ -488,6 +513,7 @@ window.MineTapSocial = (function () {
       if (!error && data && data.ok) {
         bossInfo = data;
         if (ctx.state.boss) ctx.state.boss.myDamage = data.my_damage || ctx.state.boss.myDamage;
+        syncBossState();
         updateBossHud();
         const hpLeft = data.hp_left !== undefined ? data.hp_left : data.hp;
         if (typeof hpLeft === 'number' && hpLeft <= 0) onBossDefeated();
@@ -496,6 +522,9 @@ window.MineTapSocial = (function () {
       }
     } catch (e) {
       bossDamageBuffer += dmg;
+    } finally {
+      bossAwaitingHp = false;
+      updateBossHud(); // hp_left=0 локально мог мигнуть «побеждён» — вернуть правду
     }
   }
 
@@ -540,6 +569,7 @@ window.MineTapSocial = (function () {
 
   function init(c) {
     ctx = c;
+    syncBossState(); // единая синхронизация при загрузке игры
   }
 
   return {
