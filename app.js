@@ -504,9 +504,13 @@
         if (error && (error.code === 'PGRST202' || /could not find/i.test(error.message || ''))) {
           dailyRpcMissing = true;
         } else if (error) {
+          // Полный текст ошибки Supabase — message/details/hint критичны для диагностики
+          console.error('[daily] rpc error:', error.message,
+            '| details:', error.details, '| hint:', error.hint, '| code:', error.code);
           throw error;
         } else if (data && data.ok) {
           if (typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
+          else refreshBalanceFromServer(); // RPC начислил, но баланс не вернул — подтянем
           state.daily.streak = data.streak || info.nextStreak;
           state.daily.lastClaim = Date.now();
           logLocalTx('daily', 'Ежедневная награда — День ' + state.daily.streak, data.reward || info.reward);
@@ -526,16 +530,40 @@
           return;
         }
       }
-      // Офлайн-режим (нет Supabase): локальный кулдаун 24ч
-      state.balance += info.reward;
+      // Фолбэк (RPC не развёрнут или офлайн):
+      //  • руда — через earnOre → sync_ore_delta (не упираемся в RLS на balance)
+      //  • дата/стрик — прямой update в players; при отсутствии колонки
+      //    daily_streak повторяем только с last_daily_claim
+      if (sb && tgId != null) {
+        earnOre(info.reward);
+        const iso = new Date().toISOString();
+        try {
+          let { error: uerr } = await sb.from('players')
+            .update({ last_daily_claim: iso, daily_streak: info.nextStreak })
+            .eq('tg_id', tgId);
+          if (uerr) {
+            console.error('[daily] update claim:', uerr.message,
+              '| details:', uerr.details, '| hint:', uerr.hint);
+            const r2 = await sb.from('players')
+              .update({ last_daily_claim: iso }).eq('tg_id', tgId);
+            if (r2.error) {
+              console.error('[daily] update claim (date only):', r2.error.message,
+                '| details:', r2.error.details, '| hint:', r2.error.hint);
+            }
+          }
+        } catch (e) { console.error('[daily] update claim failed', e); }
+      } else {
+        state.balance += info.reward;
+      }
       state.daily.streak = info.nextStreak;
       state.daily.lastClaim = Date.now();
-      logLocalTx('daily', 'Ежедневная награда — День ' + info.nextStreak, info.reward);
+      try { logLocalTx('daily', 'Ежедневная награда — День ' + state.daily.streak, info.reward); } catch (e) {}
       save();
-      renderAll();
+      try { renderAll(); } catch (e) { console.error('[daily] renderAll', e); }
       notifyDaily(info.reward, info.nextStreak);
     } catch (e) {
-      console.error('[daily] claim failed', e);
+      console.error('[daily] claim failed', e && (e.message || e),
+        e && e.details, e && e.hint);
       showToast('Ошибка сервера — попробуй позже');
       if (btn) btn.disabled = false;
     } finally {
@@ -1508,35 +1536,50 @@
         p_amount: amount,
       });
       if (error) throw error;
-      if (data && data.ok) {
-        // Мгновенно обновляем баланс отправителя с сервера, сбрасываем дельту
-        if (typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
-        else { state.balance -= total; }
-        state.quests && ensureQuestsDay();
-        if (state.quests) state.quests.transfers++;
-        logLocalTx('transfer_out', 'Перевод ' + username + ' (комиссия 3%)', -total);
+      // Успех = RPC закоммитил без error. data может быть null/{}/ok:true —
+      // ошибкой считаем только явный отказ: ok:false / success:false / error.
+      const failed = !!(data && (data.ok === false || data.success === false ||
+        (typeof data.error === 'string' && data.error)));
+      if (!failed) {
+        // Мгновенно обновляем баланс отправителя: new_balance из RPC,
+        // иначе локальное списание с комиссией (дельта уйдёт через dbUpsert)
+        try {
+          const nb = data && (typeof data.new_balance === 'number' ? data.new_balance
+            : (typeof data.balance === 'number' ? data.balance : null));
+          if (nb !== null) adoptServerBalance(nb);
+          else state.balance -= total;
+        } catch (e) { console.error('[transfer] balance update', e); }
+        // Вторичные действия — каждое в своём try/catch: сбой логирования
+        // или перерисовки НЕ должен показывать ложную «Ошибку перевода»
+        try { state.quests && ensureQuestsDay(); if (state.quests) state.quests.transfers++; } catch (e) {}
+        try { logLocalTx('transfer_out', 'Перевод ' + username + ' (комиссия 3%)', -total); } catch (e) {}
         // Уведомление получателю через бота — фоном, не блокируем UI
-        fetch(SUPABASE_URL + '/functions/v1/telegram-bot', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
-          },
-          body: JSON.stringify({
-            action: 'notify_transfer',
-            recipient_id: data.recipient_id || data.to_id,
-            amount: amount,
-            sender_name: data.sender_name || playerName,
-          }),
-        }).catch(() => {});
-        save();
-        renderAll();
+        try {
+          fetch(SUPABASE_URL + '/functions/v1/telegram-bot', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+            },
+            body: JSON.stringify({
+              action: 'notify_transfer',
+              recipient_id: (data && (data.recipient_id || data.to_id)) || null,
+              amount: amount,
+              sender_name: (data && data.sender_name) || playerName,
+            }),
+          }).catch(() => {});
+        } catch (e) {}
+        try { save(); } catch (e) {}
+        try { renderAll(); } catch (e) { console.error('[transfer] renderAll', e); }
         showToast('✅ Перевод выполнен! Уведомление отправлено игроку');
-        $('transferAmount').value = '';
-        if (!$('historyModal').classList.contains('hidden')) loadHistory();
+        try { $('transferAmount').value = ''; } catch (e) {}
+        try {
+          const hm = $('historyModal');
+          if (hm && !hm.classList.contains('hidden')) loadHistory();
+        } catch (e) {}
       } else {
-        showToast((data && data.error) || 'Перевод не удался');
+        showToast((data && (data.error || data.message)) || 'Перевод не удался');
       }
     } catch (e) {
       console.error('[transfer] failed', e);
