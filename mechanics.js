@@ -153,7 +153,7 @@ window.MineTapMechanics = (function () {
     const st = ctx.state;
     const up = st.upgrades || {};
     let r = L.blockReward * L.pickMult;
-    r *= 1 + 0.15 * (up.beacon || 0);          // Маяк: +15% ручной добычи за уровень
+    r *= 1 + 0.08 * (up.beacon || 0);         // Маяк: +8% ручной добычи за уровень
     r *= 1 + 0.5 * (st.netherStars || 0);     // ⭐ Звёзды Нижнего мира: +50% ко всему доходу
 
     const boosts = ctx.getBoosts ? ctx.getBoosts() : {};
@@ -192,13 +192,30 @@ window.MineTapMechanics = (function () {
     els.oreBlock.classList.add('shake');
   }
 
+  // Вылетающие эффекты живут внутри #screen-mining: при скрытии вкладки
+  // (display:none) они исчезают вместе с ней и не перекрывают другие экраны.
+  // Спавн только когда шахта активна — авто-удар в фоне не засоряет UI.
+  function fxAppend(el) {
+    const scr = document.getElementById('screen-mining');
+    if (!scr || !scr.classList.contains('active')) { el.remove(); return false; }
+    let layer = document.getElementById('fxLayer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'fxLayer';
+      layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
+      scr.appendChild(layer);
+    }
+    layer.appendChild(el);
+    return true;
+  }
+
   function spawnFloat(x, y, text, cls) {
     const el = document.createElement('div');
     el.className = 'float-num' + (cls ? ' ' + cls : '');
     el.innerHTML = text;
     el.style.left = x + 'px';
     el.style.top = (y - 36) + 'px';
-    document.body.appendChild(el);
+    if (!fxAppend(el)) return;
     setTimeout(() => el.remove(), 950);
   }
 
@@ -220,7 +237,7 @@ window.MineTapMechanics = (function () {
       p.style.background = rainbowMode
         ? 'hsl(' + Math.floor(Math.random() * 360) + ',100%,60%)'
         : colors[Math.floor(Math.random() * colors.length)];
-      document.body.appendChild(p);
+      if (!fxAppend(p)) continue;
       // Траектория: горизонталь равномерно, вертикаль с гравитацией ~0.0035 px/ms^2
       const dur = burst ? 750 : 600;
       const frames = [];

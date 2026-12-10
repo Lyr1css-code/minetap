@@ -69,28 +69,31 @@
   const TAP_BASE = 1;
 
   // Иконки «Верстака» — официальные текстуры предметов Minecraft (assets/*.png)
+  // Ребаланс v61: рост цены ~x2 за уровень (первые уровни дешёвые,
+  // с 5–7 уровня цена уходит в гору), потолки 15–20, пассивные рейты
+  // снижены — активные тапы остаются выгоднее АФК-фарма.
   const UPGRADES = [
-    { id: 'sharpness', icon: 'diamond_pickaxe', title: 'Острота кирки', baseCost: 400, growth: 1.45, max: 50, kind: 'sharp' },
-    { id: 'wagon', icon: 'chest_minecart', title: 'Вагонетка', baseCost: 2500, growth: 1.42, max: 100, kind: 'rate', rate: 2.5 },
-    { id: 'steam', icon: 'anvil', title: 'Паровой бур', baseCost: 40000, growth: 1.45, max: 100, kind: 'rate', rate: 35 },
-    { id: 'redstone', icon: 'iron_chestplate', title: 'Редстоун-завод', baseCost: 650000, growth: 1.48, max: 100, kind: 'rate', rate: 520 },
-    { id: 'beacon', icon: 'beacon', title: 'Маяк', baseCost: 8000000, growth: 1.52, max: 100, kind: 'rate', rate: 6000, manual: true },
+    { id: 'sharpness', icon: 'diamond_pickaxe', title: 'Острота кирки', baseCost: 300, growth: 2.0, max: 20, kind: 'sharp' },
+    { id: 'wagon', icon: 'chest_minecart', title: 'Вагонетка', baseCost: 1200, growth: 1.95, max: 20, kind: 'rate', rate: 0.8 },
+    { id: 'steam', icon: 'anvil', title: 'Паровой бур', baseCost: 18000, growth: 2.0, max: 20, kind: 'rate', rate: 12 },
+    { id: 'redstone', icon: 'iron_chestplate', title: 'Редстоун-завод', baseCost: 220000, growth: 2.05, max: 15, kind: 'rate', rate: 180 },
+    { id: 'beacon', icon: 'beacon', title: 'Маяк', baseCost: 2500000, growth: 2.1, max: 15, kind: 'rate', rate: 2500, manual: true },
   ];
 
   // Цены кирок по тирам (руда). Тир 1 — стартовая деревянная.
-  const PICKAXE_COSTS = { 2: 9000, 3: 90000, 4: 900000, 5: 9000000, 6: 75000000 };
+  const PICKAXE_COSTS = { 2: 2000, 3: 15000, 4: 120000, 5: 1000000, 6: 8000000 };
   // Урон кирки по тиру — независим от руды
   const PICKAXE_DMG = { 1: 1, 2: 4, 3: 15, 4: 55, 5: 210, 6: 800 };
   const PICKAXE_NAMES = { 1: 'Деревянная', 2: 'Каменная', 3: 'Железная', 4: 'Золотая', 5: 'Алмазная', 6: 'Незеритовая' };
 
   // ---------- Лиги руды (хардкорный ребаланс: порог баланса + тир кирки) ----------
   const LEAGUES = [
-    { min: 0,         name: 'Угольная лига',    short: 'Уголь',     ore: 'assets/ores/coal_ore.png',           item: 'assets/items/coal.png',            mined: 'Добыто угля',     click: 'Уголь за блок',     sec: 'Угля в сек.',     pickTier: 1, pickName: 'Деревянная',  pickDmg: 1,   pickMult: 1.0, blockHp: 15,    blockReward: 10,    px: ['#2b2b2b', '#4a4a4a', '#8a8a8a', '#1a1a1a', '#6e6e6e', '#c8c8c8'] },
-    { min: 25000,     name: 'Медная лига',      short: 'Медь',      ore: 'assets/ores/copper_ore.png',         item: 'assets/items/copper_ingot.png',    mined: 'Добыто меди',     click: 'Медь за блок',     sec: 'Меди в сек.',     pickTier: 2, pickName: 'Каменная',    pickDmg: 4,   pickMult: 1.5, blockHp: 75,    blockReward: 65,    px: ['#c87533', '#e8955a', '#f0b080', '#8a4a1f', '#6e3a18', '#d08040'] },
-    { min: 250000,    name: 'Железная лига',    short: 'Железо',    ore: 'assets/ores/iron_ore.png',           item: 'assets/items/iron_ingot.png',      mined: 'Добыто железа',   click: 'Железо за блок',   sec: 'Железа в сек.',   pickTier: 3, pickName: 'Железная',    pickDmg: 15,  pickMult: 2.2, blockHp: 320,   blockReward: 380,   px: ['#d8d8d8', '#f0f0f0', '#a0a0a0', '#787878', '#c0c0c0', '#909090'] },
-    { min: 2500000,   name: 'Золотая лига',     short: 'Золото',    ore: 'assets/ores/gold_ore.png',           item: 'assets/items/gold_ingot.png',      mined: 'Добыто золота',   click: 'Золото за блок',   sec: 'Золота в сек.',   pickTier: 4, pickName: 'Золотая',     pickDmg: 55,  pickMult: 3.2, blockHp: 1400,  blockReward: 2200,  px: ['#ffd166', '#ffe9a8', '#d4a017', '#a8740f', '#b8860b', '#8a5a1f'] },
-    { min: 25000000,  name: 'Алмазная лига',    short: 'Алмаз',     ore: 'assets/ores/diamond_ore.png',        item: 'assets/items/diamond.png',         mined: 'Добыто алмазов',  click: 'Алмазы за блок',   sec: 'Алмазов в сек.',  pickTier: 5, pickName: 'Алмазная',    pickDmg: 210, pickMult: 4.5, blockHp: 6000,  blockReward: 13500, px: ['#00ffff', '#3ce6e6', '#bffbff', '#1899a3', '#0e666d', '#7df9ff'] },
-    { min: 250000000, name: 'Незеритовая лига', short: 'Незерит',   ore: 'assets/ores/ancient_debris.png',     item: 'assets/items/netherite_ingot.png', mined: 'Добыто незерита', click: 'Незерит за блок',  sec: 'Незерита в сек.',  pickTier: 6, pickName: 'Незеритовая', pickDmg: 800, pickMult: 6.5, blockHp: 25000, blockReward: 85000, px: ['#3a3f4a', '#585e6e', '#22262e', '#7a8296', '#1a1d24', '#4a5160'] },
+    { min: 0,         name: 'Угольная лига',    short: 'Уголь',     ore: 'assets/ores/coal_ore.png',           item: 'assets/items/coal.png',            mined: 'Добыто угля',     click: 'Уголь за блок',     sec: 'Угля в сек.',     pickTier: 1, pickName: 'Деревянная',  pickDmg: 1,   pickMult: 1.0, blockHp: 15,    blockReward: 3,     px: ['#2b2b2b', '#4a4a4a', '#8a8a8a', '#1a1a1a', '#6e6e6e', '#c8c8c8'] },
+    { min: 25000,     name: 'Медная лига',      short: 'Медь',      ore: 'assets/ores/copper_ore.png',         item: 'assets/items/copper_ingot.png',    mined: 'Добыто меди',     click: 'Медь за блок',     sec: 'Меди в сек.',     pickTier: 2, pickName: 'Каменная',    pickDmg: 4,   pickMult: 1.15, blockHp: 36,    blockReward: 5,     px: ['#c87533', '#e8955a', '#f0b080', '#8a4a1f', '#6e3a18', '#d08040'] },
+    { min: 250000,    name: 'Железная лига',    short: 'Железо',    ore: 'assets/ores/iron_ore.png',           item: 'assets/items/iron_ingot.png',      mined: 'Добыто железа',   click: 'Железо за блок',   sec: 'Железа в сек.',   pickTier: 3, pickName: 'Железная',    pickDmg: 15,  pickMult: 1.3, blockHp: 86,    blockReward: 9,     px: ['#d8d8d8', '#f0f0f0', '#a0a0a0', '#787878', '#c0c0c0', '#909090'] },
+    { min: 2500000,   name: 'Золотая лига',     short: 'Золото',    ore: 'assets/ores/gold_ore.png',           item: 'assets/items/gold_ingot.png',      mined: 'Добыто золота',   click: 'Золото за блок',   sec: 'Золота в сек.',   pickTier: 4, pickName: 'Золотая',     pickDmg: 55,  pickMult: 1.5, blockHp: 206,   blockReward: 15,    px: ['#ffd166', '#ffe9a8', '#d4a017', '#a8740f', '#b8860b', '#8a5a1f'] },
+    { min: 25000000,  name: 'Алмазная лига',    short: 'Алмаз',     ore: 'assets/ores/diamond_ore.png',        item: 'assets/items/diamond.png',         mined: 'Добыто алмазов',  click: 'Алмазы за блок',   sec: 'Алмазов в сек.',  pickTier: 5, pickName: 'Алмазная',    pickDmg: 210, pickMult: 1.7, blockHp: 494,   blockReward: 26,    px: ['#00ffff', '#3ce6e6', '#bffbff', '#1899a3', '#0e666d', '#7df9ff'] },
+    { min: 250000000, name: 'Незеритовая лига', short: 'Незерит',   ore: 'assets/ores/ancient_debris.png',     item: 'assets/items/netherite_ingot.png', mined: 'Добыто незерита', click: 'Незерит за блок',  sec: 'Незерита в сек.',  pickTier: 6, pickName: 'Незеритовая', pickDmg: 800, pickMult: 2.0, blockHp: 1186,  blockReward: 44,    px: ['#3a3f4a', '#585e6e', '#22262e', '#7a8296', '#1a1d24', '#4a5160'] },
   ];
 
   // Руда и кирка — НЕЗАВИСИМЫЕ прогрессии:
@@ -451,7 +454,7 @@
   function manualReward() {
     const L = curLeague();
     let r = L.blockReward * L.pickMult;
-    r *= 1 + 0.15 * upgradeLevel('beacon');
+    r *= 1 + 0.08 * upgradeLevel('beacon'); // Маяк: +8% ручной добычи за уровень (было +15%)
     r *= starMult() * oreMult();
     return Math.floor(r);
   }
@@ -975,13 +978,29 @@
     renderEnergy();
   });
 
+  // Эффекты тапов — только внутри #screen-mining и только когда шахта
+  // активна: иначе авто-удар/частицы рисуются поверх других вкладок.
+  function fxAppend(el) {
+    const scr = $('screen-mining');
+    if (!scr || !scr.classList.contains('active')) { el.remove(); return false; }
+    let layer = $('fxLayer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'fxLayer';
+      layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
+      scr.appendChild(layer);
+    }
+    layer.appendChild(el);
+    return true;
+  }
+
   function spawnFloat(x, y, text) {
     const el = document.createElement('div');
     el.className = 'float-num';
     el.innerHTML = text;
     el.style.left = x + 'px';
     el.style.top = (y - 36) + 'px';
-    document.body.appendChild(el);
+    if (!fxAppend(el)) return;
     setTimeout(() => el.remove(), 950);
   }
 
@@ -998,7 +1017,7 @@
       p.style.background = colors[Math.floor(Math.random() * colors.length)];
       p.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
       p.style.setProperty('--dy', (Math.sin(angle) * dist - 40) + 'px');
-      document.body.appendChild(p);
+      if (!fxAppend(p)) continue;
       setTimeout(() => p.remove(), 600);
     }
   }
@@ -1904,6 +1923,9 @@
         document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
         btn.classList.add('active');
         $('screen-' + btn.dataset.screen).classList.add('active');
+        // Скрываем летящие цифры/частицы мгновенно — даже если они ещё
+        // не успели самоудалиться (до 950мс)
+        document.querySelectorAll('.float-num, .pxp').forEach((el) => el.remove());
         if (btn.dataset.screen === 'upgrades') renderUpgrades();
         if (btn.dataset.screen === 'tasks') renderTasks();
         if (btn.dataset.screen === 'friends') renderFriends();
