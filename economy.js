@@ -27,11 +27,11 @@ window.MineTapEconomy = (function () {
 
   const CRATES = [
     { id: 'bronze',    name: 'Бронзовый сундук',   cost: 500000,  icon: '🟤', art: 'wood',
-      desc: 'Бусты, мешок текущей руды, добивание, пёрл' },
+      desc: 'Бусты, добивание блока, пёрл' },
     { id: 'diamond',   name: 'Алмазный сундук',    cost: 5000000, icon: '💎', art: 'obsidian',
-      desc: 'Средние мешки, новые бусты, авто-удар, пёрлы' },
+      desc: 'Мощные бусты, авто-удар, пёрлы' },
     { id: 'netherite', name: 'Незеритовый сундук', cost: 50000000, icon: '⬛', art: 'netherite',
-      desc: 'Крупные мешки, топ-бусты, 5 пёрл' },
+      desc: 'Топ-бусты, пак пёрл' },
   ];
 
   // Пул рулетки: weight — скрытый вес шанса (в UI проценты не показываем).
@@ -39,15 +39,14 @@ window.MineTapEconomy = (function () {
   const ROULETTE_PRIZES = [
     { id: 'power',   label: '⚡ x2 Урон кирки (10 мин)', icon: '⚡', short: 'x2 УРОН', w: 120 },
     { id: 'speed',   label: '🚀 x2 Автодобыча (15 мин)', icon: '🚀', short: 'x2 ДОХОД', w: 100 },
-    { id: 'chest',   label: '💰 Мешок руды (20–35 блоков)', icon: '📦', short: 'МЕШОК', w: 90 },
-    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА', w: 80 },
+    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА', w: 130 },
     { id: 'rainbow', label: '🌈 Радужная руда (3 блока)', icon: '🌈', short: 'РАДУГА', w: 80 },
     { id: 'ore2',    label: '🟡 x2 Руда (2–3 мин)', icon: '🟡', short: 'x2 РУДА', w: 70 },
     { id: 'mega',    label: '💎 x3 Всё (5 мин)', icon: '💎', short: 'x3 БУСТ', w: 60 },
     { id: 'ore3',    label: '🔥 x3 Руда (1 мин)', icon: '🔥', short: 'x3 РУДА', w: 40 },
-    { id: 'auto',    label: '🤖 Авто-удар (1–2 мин)', icon: '🤖', short: 'АВТО', w: 40 },
+    { id: 'auto',    label: '🤖 Авто-удар (1–2 мин)', icon: '🤖', short: 'АВТО', w: 50 },
     { id: 'crit',    label: '💥 x2 Крит-удар (2 мин)', icon: '💥', short: 'КРИТ x2', w: 40 },
-    { id: 'finish',  label: '⚔️ Добивание текущего блока', icon: '⚔️', short: 'ДОБИТИЕ', w: 30 },
+    { id: 'finish',  label: '⚔️ Добивание текущего блока', icon: '⚔️', short: 'ДОБИТИЕ', w: 50 },
     { id: 'jackpot', label: '💎 ДЖЕКПОТ!', icon: '💎', short: 'ДЖЕКПОТ', w: 4 },
   ];
 
@@ -341,7 +340,7 @@ window.MineTapEconomy = (function () {
     if (l.indexOf('Авто') >= 0) return '🤖';
     if (l.indexOf('Добив') >= 0) return '⚔️';
     if (l.indexOf('уст') >= 0) return '⚡';           // Буст / Мега-буст
-    if (l.indexOf('Руда') >= 0 || l.indexOf('Мешок') >= 0 || l.indexOf('куш') >= 0) {
+    if (l.indexOf('Руда') >= 0) {
       const ore = ctx.curLeague && ctx.curLeague().ore;
       return ore ? '<img src="' + ore + '" alt="" style="width:42px;height:42px">' : '💰';
     }
@@ -522,7 +521,6 @@ window.MineTapEconomy = (function () {
       st.boosts = st.boosts || {};
       st.boosts[key] = Date.now() + minutes * 60000;
     };
-    const mr = ctx.manualReward ? ctx.manualReward() : 1;
     switch (prize) {
       case 'power': setBoost('powerUntil', 10); return 0;
       case 'speed': setBoost('speedUntil', 15); return 0;
@@ -545,23 +543,14 @@ window.MineTapEconomy = (function () {
         }
         return 0;
       case 'pearls': st.pearls = (st.pearls || 0) + 2; return 0;
-      case 'chest': { // средний мешок: 20–35 «блоков» текущей награды
-        const bag = Math.floor(mr * (20 + Math.random() * 15));
-        ctx.earnOre(bag);
-        return bag;
-      }
-      case 'jackpot': { // 💎 ДЖЕКПОТ: крупный куш + пачка пёрл + x3 Руда
-        const bag = Math.floor(mr * (60 + Math.random() * 40));
+      case 'jackpot': { // 💎 ДЖЕКПОТ: пачка пёрл + x3 Руда
         st.pearls = (st.pearls || 0) + 5;
         setBoost('ore3Until', 1);
-        ctx.earnOre(bag);
-        return bag;
+        return 0;
       }
-      default: { // старый приз «куча руды» — ~10 блоков
-        const bag = Math.floor(mr * 10);
-        ctx.earnOre(bag);
-        return bag;
-      }
+      default: // запасной вариант — пёрл, прямой руды в рулетке больше нет
+        st.pearls = (st.pearls || 0) + 1;
+        return 0;
     }
   }
 
@@ -616,15 +605,6 @@ window.MineTapEconomy = (function () {
     return pool[0].make();
   }
 
-  // Мешок руды от награды за текущий блок (manualReward):
-  // малый = 5–10 «блоков», средний = 20–35, большой = 60–100
-  function oreBag(kind) {
-    const mr = Math.max(1, Math.floor(ctx.manualReward ? ctx.manualReward() : 1));
-    const range = { small: [5, 10], medium: [20, 35], large: [60, 100] }[kind] || [5, 10];
-    const mult = range[0] + Math.random() * (range[1] - range[0]);
-    const amount = Math.max(1, Math.floor(mr * mult));
-    return { label: 'Мешок руды +' + ctx.fmt(amount), amount: amount, apply: () => ctx.earnOre(amount) };
-  }
   function pearlsReward(n) {
     return { label: n + ' 🟣 Эндер-пёрл' + (n > 1 ? 'ов' : ''), amount: 0,
       apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + n; } };
@@ -647,36 +627,32 @@ window.MineTapEconomy = (function () {
     apply: () => { if (window.MineTapMechanics && MineTapMechanics.instantKillBlock) MineTapMechanics.instantKillBlock(); } });
 
   const CRATE_POOLS = {
-    bronze: [ // дешёвый: чаще малые мешки и базовые бусты
-      { w: 34, make: () => oreBag('small') },
-      { w: 18, make: boostOre2 },
-      { w: 16, make: boostPower },
-      { w: 12, make: boostSpeed },
-      { w: 8,  make: finishReward },
-      { w: 8,  make: boostCrit },
+    bronze: [ // дешёвый: базовые бусты и пёрл (сумма весов = 100)
+      { w: 30, make: boostOre2 },
+      { w: 24, make: boostPower },
+      { w: 18, make: boostSpeed },
+      { w: 12, make: finishReward },
+      { w: 12, make: boostCrit },
       { w: 4,  make: () => pearlsReward(1) },
     ],
-    diamond: [ // средний: средние мешки, новые бусты, авто-удар
-      { w: 26, make: () => oreBag('medium') },
-      { w: 14, make: boostOre2 },
-      { w: 12, make: boostAuto },
-      { w: 10, make: boostCrit },
-      { w: 10, make: boostAll },
-      { w: 8,  make: boostOre3 },
-      { w: 8,  make: boostSpeed },
-      { w: 6,  make: finishReward },
-      { w: 6,  make: () => pearlsReward(2 + Math.floor(Math.random() * 2)) },
-    ],
-    netherite: [ // дорогой: крупные мешки, топ-бусты, пёрлы
-      { w: 24, make: () => oreBag('large') },
-      { w: 14, make: () => oreBag('medium') },
+    diamond: [ // средний: новые бусты, авто-удар, пёрлы (сумма весов = 100)
+      { w: 26, make: boostOre2 },
+      { w: 16, make: boostAuto },
       { w: 12, make: boostCrit },
-      { w: 10, make: boostAuto },
       { w: 10, make: boostAll },
+      { w: 10, make: boostSpeed },
       { w: 8,  make: boostOre3 },
       { w: 8,  make: finishReward },
-      { w: 8,  make: boostPower },
-      { w: 6,  make: () => pearlsReward(5) },
+      { w: 10, make: () => pearlsReward(2 + Math.floor(Math.random() * 2)) },
+    ],
+    netherite: [ // дорогой: топ-бусты и пак пёрл (сумма весов = 100)
+      { w: 20, make: boostCrit },
+      { w: 16, make: boostAuto },
+      { w: 14, make: boostAll },
+      { w: 12, make: finishReward },
+      { w: 10, make: boostOre3 },
+      { w: 10, make: boostPower },
+      { w: 18, make: () => pearlsReward(5) },
     ],
   };
 

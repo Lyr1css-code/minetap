@@ -119,19 +119,18 @@ window.MineTapSocial = (function () {
     const key = raidTodayKey();
     if (st.rewardRaidDate === key) return null; // уже выдана — защита от дабла
     st.rewardRaidDate = key;
-    // Крупный мешок текущей руды: 60–100 «блоков» ручной награды
-    const mr = Math.max(1, Math.floor(ctx.manualReward ? ctx.manualReward() : 1));
-    const oreAmt = Math.floor(mr * (60 + Math.random() * 40));
-    const pearls = bossPearlPrize();
-    ctx.earnOre(oreAmt);
-    if (pearls > 0) ctx.state.pearls = (ctx.state.pearls || 0) + pearls;
-    const desc = 'Победа над боссом: +' + ctx.fmt(oreAmt) + ' руды' +
-      (pearls ? ' + ' + pearls + ' 🟣' : '');
-    if (ctx.logLocalTx) ctx.logLocalTx('boss', desc, oreAmt);
-    if (ctx.logRemoteTx) ctx.logRemoteTx('boss', desc, oreAmt);
+    // Награда без прямой руды: мега-буст + пёрлы за место/долю урона
+    const pearls = bossPearlPrize() + 2;
+    const st2 = ctx.state;
+    st2.boosts = st2.boosts || {};
+    st2.boosts.allUntil = Date.now() + 5 * 60000; // x3 Всё на 5 минут
+    st2.pearls = (st2.pearls || 0) + pearls;
+    const desc = 'Победа над боссом: Мега-буст x3 (5 мин) + ' + pearls + ' 🟣';
+    if (ctx.logLocalTx) ctx.logLocalTx('boss', desc, 0);
+    if (ctx.logRemoteTx) ctx.logRemoteTx('boss', desc, 0);
     ctx.save();
     if (ctx.dbUpsert) ctx.dbUpsert();
-    return { ore: oreAmt, pearls: pearls };
+    return { ore: 0, pearls: pearls, boost: 'x3 Всё (5 мин)' };
   }
 
   // Модалка выпадения награды — в стиле сцены открытия сундука
@@ -141,15 +140,15 @@ window.MineTapSocial = (function () {
     const overlay = document.createElement('div');
     overlay.className = 'anim-overlay';
     overlay.id = 'bossLootOverlay';
-    const oreImg = ctx.curLeague && ctx.curLeague().ore
-      ? '<img src="' + ctx.curLeague().ore + '" alt="" style="width:52px;height:52px">' : '💰';
     const pearlIcon = ctx.pearlIcon ? ctx.pearlIcon(20) : '🟣';
+    const parts = [];
+    if (reward.boost) parts.push('💎 ' + reward.boost);
+    if (reward.pearls) parts.push('+' + reward.pearls + ' ' + pearlIcon + ' пёрл' + (reward.pearls > 1 ? 'ов' : ''));
     overlay.innerHTML =
       '<div class="rx-result boss-loot">' +
-        '<div class="rx-ico-big">' + oreImg + '</div>' +
+        '<div class="rx-ico-big">' + pearlIcon + '</div>' +
         '<div class="rx-label">🏆 БОСС ПОВЕРЖЕН!</div>' +
-        '<div class="boss-loot-desc">+' + ctx.fmt(reward.ore) + ' руды' +
-          (reward.pearls ? ' • +' + reward.pearls + ' ' + pearlIcon + ' пёрл' + (reward.pearls > 1 ? 'ов' : '') : '') + '</div>' +
+        '<div class="boss-loot-desc">' + parts.join(' • ') + '</div>' +
         '<button class="btn btn-primary" id="bossLootClaim">ЗАБРАТЬ</button>' +
       '</div>';
     document.body.appendChild(overlay);
