@@ -171,6 +171,7 @@
     oreTier: 1,                        // открытая руда 1..6 (открывается по балансу, не откатывается)
     enchants: { luck: 0, blast: 0, magnet: 0 }, // зачарования за 🟣
     pearls: 0,                         // 🟣 Эндер-пёрлы
+    rouletteTickets: 0,                // 🎟️ бесплатные спины рулетки (клиентские)
     netherStars: 0,                    // ⭐ Звёзды Нижнего мира (престиж)
     quests: { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
     boosts: { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0,
@@ -843,6 +844,7 @@
           oreTier: data.oreTier || 1,
           enchants: data.enchants || { luck: 0, blast: 0, magnet: 0 },
           pearls: data.pearls || 0,
+          rouletteTickets: data.rouletteTickets || 0,
           netherStars: data.netherStars || 0,
           quests: data.quests || { day: '', blocks: 0, rainbow: 0, transfers: 0, claimed: {} },
           boosts: data.boosts || { powerUntil: 0, speedUntil: 0, allUntil: 0, rainbowBlocks: 0,

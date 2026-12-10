@@ -480,22 +480,29 @@ window.MineTapEconomy = (function () {
   let rouletteBusy = false;
   async function spinRoulette(btn) {
     if (rouletteBusy) return;
-    if ((ctx.state.pearls || 0) < 1) { toast('Нужен 1 🟣 Эндер-пёрл для рулетки!'); return; }
+    const hasTicket = (ctx.state.rouletteTickets || 0) > 0;
+    if (!hasTicket && (ctx.state.pearls || 0) < 1) { toast('Нужен 1 🟣 Эндер-пёрл или 🎟️ билет для рулетки!'); return; }
     rouletteBusy = true;
     if (btn) btn.disabled = true;
     try {
       // Приз выбираем локально взвешенным рандомом — серверный RPC
       // только фиксирует прокрут, его приз игнорируем (новых id он не знает)
       const prize = rollWeightedPrize();
-      if (ctx.sb && ctx.tgId != null) {
-        try {
-          await ctx.sb.rpc('spin_pearl_roulette', { p_user_id: ctx.tgId });
-        } catch (e) { /* RPC может отсутствовать — спин всё равно локальный */ }
+      if (hasTicket) {
+        ctx.state.rouletteTickets -= 1;
+        ctx.save();
+      } else {
+        if (ctx.sb && ctx.tgId != null) {
+          try {
+            await ctx.sb.rpc('spin_pearl_roulette', { p_user_id: ctx.tgId });
+          } catch (e) { /* RPC может отсутствовать — спин всё равно локальный */ }
+        }
+        ctx.state.pearls -= 1;
+        ctx.save(); // валюта списана сразу — анимация только показывает результат
+        ctx.logLocalTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
+        if (ctx.logRemoteTx) ctx.logRemoteTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
       }
-      ctx.state.pearls -= 1;
-      ctx.save(); // пёрл списан сразу — анимация только показывает результат
-      ctx.logLocalTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
-      if (ctx.logRemoteTx) ctx.logRemoteTx('pearl_spend', 'Рулетка: списан 1 🟣', -1);
+      if (typeof renderMarket === 'function') renderMarket(); // обновить счётчик билетов/пёрл
       await playRouletteAnim(prize); // ждём «ЗАБРАТЬ»
       const oreAmt = applyRoulettePrize(prize) || 0;
       const txTitle = prize === 'jackpot'
@@ -614,6 +621,10 @@ window.MineTapEconomy = (function () {
     return { label: n + ' 🟣 Эндер-пёрл' + (n > 1 ? 'ов' : ''), amount: 0,
       apply: () => { ctx.state.pearls = (ctx.state.pearls || 0) + n; } };
   }
+  function ticketReward() {
+    return { label: '🎟️ Билет рулетки +1', amount: 0,
+      apply: () => { ctx.state.rouletteTickets = (ctx.state.rouletteTickets || 0) + 1; } };
+  }
   function setBoost(key, minutes) {
     ctx.state.boosts = ctx.state.boosts || {};
     ctx.state.boosts[key] = Date.now() + minutes * 60000;
@@ -631,33 +642,37 @@ window.MineTapEconomy = (function () {
   const finishReward = () => ({ label: 'Добивание текущего блока', amount: 0,
     apply: () => { if (window.MineTapMechanics && MineTapMechanics.instantKillBlock) MineTapMechanics.instantKillBlock(); } });
 
+  // Веса = проценты, сумма каждого пула строго 100.
+  // Раскладка: ~70% бусты/добивание, ~20% пёрлы, ~10% 🎟️ билеты.
   const CRATE_POOLS = {
-    bronze: [ // дешёвый: базовые бусты и пёрл (сумма весов = 100)
-      { w: 30, make: boostOre2 },
-      { w: 24, make: boostPower },
-      { w: 18, make: boostSpeed },
-      { w: 12, make: finishReward },
-      { w: 12, make: boostCrit },
-      { w: 4,  make: () => pearlsReward(1) },
+    bronze: [ // дешёвый (сумма = 100)
+      { w: 24, make: boostOre2 },
+      { w: 20, make: boostPower },
+      { w: 12, make: boostSpeed },
+      { w: 10, make: boostCrit },
+      { w: 6,  make: finishReward },
+      { w: 20, make: () => pearlsReward(1) },
+      { w: 8,  make: ticketReward },
     ],
-    diamond: [ // средний: новые бусты, авто-удар, пёрлы (сумма весов = 100)
-      { w: 26, make: boostOre2 },
-      { w: 16, make: boostAuto },
+    diamond: [ // средний (сумма = 100)
+      { w: 20, make: boostOre2 },
+      { w: 14, make: boostAuto },
       { w: 12, make: boostCrit },
       { w: 10, make: boostAll },
-      { w: 10, make: boostSpeed },
       { w: 8,  make: boostOre3 },
-      { w: 8,  make: finishReward },
-      { w: 10, make: () => pearlsReward(2 + Math.floor(Math.random() * 2)) },
+      { w: 6,  make: boostSpeed },
+      { w: 20, make: () => pearlsReward(2 + Math.floor(Math.random() * 2)) },
+      { w: 10, make: ticketReward },
     ],
-    netherite: [ // дорогой: топ-бусты и пак пёрл (сумма весов = 100)
-      { w: 20, make: boostCrit },
-      { w: 16, make: boostAuto },
-      { w: 14, make: boostAll },
-      { w: 12, make: finishReward },
+    netherite: [ // дорогой (сумма = 100)
+      { w: 16, make: boostCrit },
+      { w: 14, make: boostAuto },
+      { w: 12, make: boostAll },
       { w: 10, make: boostOre3 },
       { w: 10, make: boostPower },
-      { w: 18, make: () => pearlsReward(5) },
+      { w: 8,  make: finishReward },
+      { w: 20, make: () => pearlsReward(5) },
+      { w: 10, make: ticketReward },
     ],
   };
 
@@ -675,16 +690,23 @@ window.MineTapEconomy = (function () {
     list.innerHTML = '';
 
     // Рулетка
-    list.appendChild(sectionTitle('🎡 РУЛЕТКА ЗА ЭНДЕР-ПЁРЛЫ'));
+    const tickets = ctx.state.rouletteTickets || 0;
+    list.appendChild(sectionTitle('🎡 РУЛЕТКА (🎟️ билеты или ' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + ' пёрлы)'));
     const rouletteCard = document.createElement('div');
     rouletteCard.className = 'card market-roulette';
     rouletteCard.innerHTML =
       '<div class="card-icon">' + wheelIcon() + '</div>' +
       '<div class="card-info">' +
         '<div class="card-title">Колесо фортуны</div>' +
-        '<div class="card-desc">Бусты, мешки руды, пёрлы, Джекпот. Цена: 1 ' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + '</div>' +
+        '<div class="card-desc">Бусты, пёрлы, билеты, Джекпот. ' +
+          (tickets > 0
+            ? '🎟️ Билетов: <b>' + tickets + '</b> — спин бесплатно'
+            : 'Цена: 1 ' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + ' или 🎟️ из сундуков') +
+        '</div>' +
       '</div>' +
-      '<button class="btn buy-btn" id="btnRoulette">' + (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + ' 1</button>';
+      '<button class="btn buy-btn" id="btnRoulette">' +
+        (tickets > 0 ? '🎟️ ' + tickets : (ctx.pearlIcon ? ctx.pearlIcon(12) : '🟣') + ' 1') +
+      '</button>';
     list.appendChild(rouletteCard);
     rouletteCard.querySelector('#btnRoulette').addEventListener('click', (e) => spinRoulette(e.target));
 
