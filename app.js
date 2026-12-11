@@ -131,11 +131,6 @@
 
   const TASKS = [
     {
-      id: 'channel', icon: '📜', title: 'Вступи в сквад',
-      desc: 'Создай сквад или вступи в существующий — бонус +5%/ур. к добыче',
-      reward: 200, link: 'https://t.me/MineTapApp_bot', type: 'link', screen: 'friends'
-    },
-    {
       id: 'daily', icon: '🎁', title: 'Ежедневная награда',
       desc: 'Серия дней — награда растёт',
       reward: 0, link: null, type: 'instant', daily: true
