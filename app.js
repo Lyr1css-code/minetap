@@ -745,6 +745,54 @@
     } catch (e) {}
   }
 
+  // Приветственный бонус приглашённому за вход по реферальной ссылке.
+  // Выдаётся один раз — только в момент успешной привязки referred_by.
+  const REF_JOIN_BONUS = 500;
+  function grantReferralJoinBonus() {
+    state.balance += REF_JOIN_BONUS;
+    logLocalTx('referral', 'Бонус за вход по реферальной ссылке', REF_JOIN_BONUS);
+    save();
+    dbUpsert();
+    renderHeader();
+  }
+
+  // Привязка referred_by по start_param вида ref_<tg_id>.
+  // serverReferredBy — значение referred_by, прочитанное из облака
+  // (null/undefined = ещё не привязан). Возвращает true только если
+  // привязка произошла именно сейчас — тогда положен бонус приглашённому.
+  async function bindReferral(serverReferredBy) {
+    try {
+      if (serverReferredBy != null) return false; // уже привязан — не трогаем
+      const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+      if (!sp || sp.indexOf('ref_') !== 0) return false;
+      const refId = parseInt(sp.slice(4), 10);
+      if (!refId || refId === tgId) return false;
+
+      // RPC register_referral (идемпотентен на стороне БД)
+      const { data: rpcData, error: rpcErr } = await sb.rpc('register_referral', {
+        new_user_id: tgId, referrer_id: refId,
+      });
+      if (!rpcErr) {
+        // already:true → привязка уже существовала (гонка/повтор) — бонус не даём
+        if (rpcData && rpcData.already === true) return false;
+        return true;
+      }
+      console.warn('[supabase] register_referral:', rpcErr.message);
+
+      // Фолбэк без RPC: пишем referred_by напрямую, только если ещё null
+      const { data: upd, error: updErr } = await sb.from('players')
+        .update({ referred_by: refId })
+        .eq('tg_id', tgId)
+        .is('referred_by', null)
+        .select('tg_id');
+      if (!updErr) return Array.isArray(upd) && upd.length > 0;
+      // update мог пройти, но returning запрещён RLS — проверяем факт
+      const { data: chk } = await sb.from('players')
+        .select('referred_by').eq('tg_id', tgId).maybeSingle();
+      return !!(chk && Number(chk.referred_by) === refId);
+    } catch (e) { return false; }
+  }
+
   // Загрузка/создание профиля в облаке + рефералка + офлайн-доход по last_seen
   async function initCloud() {
     if (!sb || tgId == null) return;
@@ -753,7 +801,8 @@
       if (error) { console.warn('[supabase] load:', error.message); return; }
 
       if (!data) {
-        // Создаём строку игрока
+        // Создаём строку игрока — СТРОГО до привязки реферала,
+        // чтобы UPDATE referred_by никогда не попал в несуществующую строку
         const payload = playerPayload();
         let { error: insErr } = await sb.from('players').insert(payload);
         if (insErr && payload.photo_url !== undefined) {
@@ -761,29 +810,18 @@
           ({ error: insErr } = await sb.from('players').insert(payload));
         }
         if (insErr) { console.warn('[supabase] insert:', insErr.message); return; }
+        // Строка в БД теперь содержит ровно payload.balance — фиксируем как
+        // серверный, чтобы дельта-баланс бонуса не ушёл в минус
+        serverBalance = payload.balance;
 
         // Рефералка: start_param вида ref_<id>. Бот может делать то же —
         // RPC идемпотентен (referred_by is null), повторный вызов — no-op
-        try {
-          const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-          if (sp && sp.indexOf('ref_') === 0) {
-            const refId = parseInt(sp.slice(4), 10);
-            if (refId && refId !== tgId) {
-              const { error: rpcErr } = await sb.rpc('register_referral', { new_user_id: tgId, referrer_id: refId });
-              if (rpcErr) {
-                console.warn('[supabase] register_referral:', rpcErr.message);
-                // Фолбэк: RPC register_referral может отсутствовать в БД —
-                // пишем referred_by напрямую (только если ещё не привязан)
-                try {
-                  await sb.from('players')
-                    .update({ referred_by: refId })
-                    .eq('tg_id', tgId)
-                    .is('referred_by', null);
-                } catch (e2) {}
-              }
-            }
-          }
-        } catch (e) {}
+        if (await bindReferral(null)) {
+          grantReferralJoinBonus();
+          // Если RPC register_referral нет — best-effort клейм разовой
+          // реф-награды (идемпотентно, guarded на стороне БД)
+          try { await sb.rpc('claim_referral_once', { p_user_id: tgId }); } catch (e2) {}
+        }
         return;
       }
 
@@ -822,6 +860,14 @@
         if (data.active_boosts.boss_reward && state.boss) {
           state.boss.rewardRaidDate = data.active_boosts.boss_reward;
         }
+      }
+
+      // Рефералка для уже существующего игрока: если referred_by ещё null,
+      // а в start_param есть ref_<id> — привязываем и даём бонус приглашённому.
+      // Это покрывает кейс «первая сессия была без параметра / RPC тогда падал».
+      if (await bindReferral(data.referred_by)) {
+        grantReferralJoinBonus();
+        try { await sb.rpc('claim_referral_once', { p_user_id: tgId }); } catch (e2) {}
       }
     } catch (e) { console.warn('[supabase] init failed', e); }
   }
@@ -1811,7 +1857,14 @@
         document.querySelectorAll('.float-num, .pxp').forEach((el) => el.remove());
         if (btn.dataset.screen === 'upgrades') renderUpgrades();
         if (btn.dataset.screen === 'tasks') renderTasks();
-        if (btn.dataset.screen === 'friends') renderFriends();
+        if (btn.dataset.screen === 'friends') {
+          renderFriends();
+          // Гарантированная свежая загрузка «Твои приглашённые» с сервера
+          // при каждом открытии вкладки (renderFriendsExtra троттлит сеть)
+          if (window.MineTapSocial && MineTapSocial.refreshInvitedNow) {
+            MineTapSocial.refreshInvitedNow();
+          }
+        }
         if (btn.dataset.screen === 'market' && window.MineTapEconomy) MineTapEconomy.renderMarket();
         if (btn.dataset.screen === 'boss' && window.MineTapSocial && MineTapSocial.renderBossTab) MineTapSocial.renderBossTab();
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
@@ -1943,7 +1996,7 @@
     logLocalTx, logRemoteTx, escapeHtml, todayKey, dailyInfo,
     upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult,
     tapPower, resetProgressSync,
-    onBlockBroken, ensureQuestsDay, refreshReferrals,
+    onBlockBroken, ensureQuestsDay, refreshReferrals, initCloud,
     sb, get tgId() { return tgId; }, playerName,
     SUPABASE_URL, SUPABASE_ANON_KEY, BOT_USERNAME,
     haptic: (type) => { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(type || 'light'); },

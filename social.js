@@ -546,6 +546,14 @@ window.MineTapSocial = (function () {
     }
   }
 
+  // Принудительная перезагрузка списка приглашённых с сервера —
+  // вызывается при каждом открытии вкладки «Игроки» (без троттлинга)
+  async function refreshInvitedNow() {
+    await loadInvited();
+    const inv = $('invitedList');
+    if (inv) renderInvited(inv);
+  }
+
   // ---------- Рендер блока «Игроки» ----------
   let lastSocialLoad = 0;
   async function renderFriendsExtra() {
@@ -593,6 +601,7 @@ window.MineTapSocial = (function () {
   return {
     init: init,
     renderFriendsExtra: renderFriendsExtra,
+    refreshInvitedNow: refreshInvitedNow,
     openBoss: openBoss,
     renderBossTab: renderBossTab,
   };
