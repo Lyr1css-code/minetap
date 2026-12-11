@@ -41,14 +41,13 @@ window.MineTapEconomy = (function () {
   const ROULETTE_PRIZES = [
     { id: 'power',   label: '⚡ x2 Урон кирки (10 мин)', icon: '⚡', short: 'x2 УРОН', w: 120 },
     { id: 'speed',   label: '🚀 x2 Автодобыча (15 мин)', icon: '🚀', short: 'x2 ДОХОД', w: 100 },
-    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА', w: 130 },
+    { id: 'pearls',  label: '🟣 +2 Эндер-пёрла', icon: '🟣', short: '+2 ПЁРЛА', w: 160 },
     { id: 'rainbow', label: '🌈 Радужная руда (20 сек)', icon: '🌈', short: 'РАДУГА', w: 80 },
     { id: 'ore2',    label: '🟡 x2 Руда (2–3 мин)', icon: '🟡', short: 'x2 РУДА', w: 70 },
     { id: 'mega',    label: '💎 x3 Всё (5 мин)', icon: '💎', short: 'x3 БУСТ', w: 60 },
     { id: 'ore3',    label: '🔥 x3 Руда (1 мин)', icon: '🔥', short: 'x3 РУДА', w: 40 },
-    { id: 'auto',    label: '🤖 Авто-удар (1–2 мин)', icon: '🤖', short: 'АВТО', w: 50 },
+    { id: 'auto',    label: '🤖 Авто-удар (1–2 мин)', icon: '🤖', short: 'АВТО', w: 70 },
     { id: 'crit',    label: '💥 x2 Крит-удар (2 мин)', icon: '💥', short: 'КРИТ x2', w: 40 },
-    { id: 'finish',  label: '⚔️ Добивание текущего блока', icon: '⚔️', short: 'ДОБИТИЕ', w: 50 },
     { id: 'jackpot', label: '💎 ДЖЕКПОТ!', icon: '💎', short: 'ДЖЕКПОТ', w: 4 },
   ];
 
@@ -557,11 +556,6 @@ window.MineTapEconomy = (function () {
           st.boosts.rainbowBlocks = 1;
         }
         return 0;
-      case 'finish':
-        if (window.MineTapMechanics && MineTapMechanics.instantKillBlock) {
-          MineTapMechanics.instantKillBlock();
-        }
-        return 0;
       case 'pearls': st.pearls = (st.pearls || 0) + 2; return 0;
       case 'jackpot': { // 💎 ДЖЕКПОТ: пачка пёрл + x3 Руда
         st.pearls = (st.pearls || 0) + 5;
@@ -647,20 +641,16 @@ window.MineTapEconomy = (function () {
   const boostPower = () => boostReward('Буст x2 Урон (10 мин)', 'powerUntil', 10);
   const boostSpeed = () => boostReward('Буст x2 Доход (15 мин)', 'speedUntil', 15);
   const boostAll = () => boostReward('Мега-буст x3 (5 мин)', 'allUntil', 5);
-  const finishReward = () => ({ label: 'Добивание текущего блока', amount: 0,
-    apply: () => { if (window.MineTapMechanics && MineTapMechanics.instantKillBlock) MineTapMechanics.instantKillBlock(); } });
-
   // Веса = проценты, сумма каждого пула строго 100.
-  // Раскладка: ~70% бусты/добивание, ~20% пёрлы, ~10% 🎟️ билеты.
+  // Раскладка: ~70% бусты, ~20-24% пёрлы, ~10-14% 🎟️ билеты.
   const CRATE_POOLS = {
     bronze: [ // дешёвый (сумма = 100)
       { w: 24, make: boostOre2 },
       { w: 20, make: boostPower },
       { w: 12, make: boostSpeed },
       { w: 10, make: boostCrit },
-      { w: 6,  make: finishReward },
-      { w: 20, make: () => pearlsReward(1) },
-      { w: 8,  make: ticketReward },
+      { w: 24, make: () => pearlsReward(1) },
+      { w: 10, make: ticketReward },
     ],
     diamond: [ // средний (сумма = 100)
       { w: 20, make: boostOre2 },
@@ -678,9 +668,8 @@ window.MineTapEconomy = (function () {
       { w: 12, make: boostAll },
       { w: 10, make: boostOre3 },
       { w: 10, make: boostPower },
-      { w: 8,  make: finishReward },
-      { w: 20, make: () => pearlsReward(5) },
-      { w: 10, make: ticketReward },
+      { w: 24, make: () => pearlsReward(5) },
+      { w: 14, make: ticketReward },
     ],
   };
 

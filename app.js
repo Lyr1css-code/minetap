@@ -1610,7 +1610,7 @@
           '<div class="tx-title">' + escapeHtml(txTitle(t)) + '</div>' +
           '<div class="tx-date">' + fmtTxDate(t.created_at) + '</div>' +
         '</div>' +
-        '<span class="tx-amount ' + (amt >= 0 ? 'pos' : 'neg') + '">' + (amt >= 0 ? '+' : '') + fmt(amt) + '</span>';
+        (amt !== 0 ? '<span class="tx-amount ' + (amt > 0 ? 'pos' : 'neg') + '">' + (amt > 0 ? '+' : '') + fmt(amt) + '</span>' : '');
       list.appendChild(row);
     }
   }
@@ -1842,7 +1842,6 @@
         try {
           if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
           removeMyCheckLocal(code);
-          logLocalTx('check_cancel', 'Чек отменён, руда возвращена', (data && data.amount) || 0);
           save();
           renderHeader();
         } catch (e) {}
