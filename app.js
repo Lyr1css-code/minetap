@@ -770,7 +770,17 @@
             const refId = parseInt(sp.slice(4), 10);
             if (refId && refId !== tgId) {
               const { error: rpcErr } = await sb.rpc('register_referral', { new_user_id: tgId, referrer_id: refId });
-              if (rpcErr) console.warn('[supabase] register_referral:', rpcErr.message);
+              if (rpcErr) {
+                console.warn('[supabase] register_referral:', rpcErr.message);
+                // Фолбэк: RPC register_referral может отсутствовать в БД —
+                // пишем referred_by напрямую (только если ещё не привязан)
+                try {
+                  await sb.from('players')
+                    .update({ referred_by: refId })
+                    .eq('tg_id', tgId)
+                    .is('referred_by', null);
+                } catch (e2) {}
+              }
             }
           }
         } catch (e) {}

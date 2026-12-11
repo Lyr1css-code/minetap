@@ -29,7 +29,7 @@ window.MineTapEconomy = (function () {
 
   const CRATES = [
     { id: 'bronze',    name: 'Бронзовый сундук',   cost: 500000,  icon: '🟤', art: 'wood',
-      desc: 'Бусты, добивание блока, пёрл' },
+      desc: 'Бусты, пёрлы, билеты рулетки' },
     { id: 'diamond',   name: 'Алмазный сундук',    cost: 5000000, icon: '💎', art: 'obsidian',
       desc: 'Мощные бусты, авто-удар, пёрлы' },
     { id: 'netherite', name: 'Незеритовый сундук', cost: 50000000, icon: '⬛', art: 'netherite',
@@ -73,7 +73,7 @@ window.MineTapEconomy = (function () {
   }
 
   // Сундук: деревянный (wood), обсидиан+алмаз (obsidian), незерит (netherite)
-  function chestIcon(kind) {
+  function chestIcon(kind, open) {
     const P = {
       wood: {
         edge: '#120a05', lid: '#8a5a2b', lidHi: '#b57e42', lidLo: '#5f3c1c', seam: '#33200f',
