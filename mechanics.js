@@ -93,6 +93,12 @@ window.MineTapMechanics = (function () {
     }
   }
 
+  // HP на полоске — всегда один знак после запятой (15.0, 12.4, 0.5)
+  function fmtHp(v) {
+    const n = Number(v);
+    return (isFinite(n) && n > 0 ? n : 0).toFixed(1);
+  }
+
   function damagePct() {
     const b = ctx.state.block;
     if (!b || !b.maxHp) return 0;
@@ -121,7 +127,7 @@ window.MineTapMechanics = (function () {
     // Цвет шкалы: зелёный >50%, жёлто-оранжевый 20–50%, красный <20%
     els.hpFill.className = 'block-hp-fill ' + (pct > 50 ? 'hp-high' : pct >= 20 ? 'hp-mid' : 'hp-low');
     if (els.hpText && b) {
-      els.hpText.textContent = '❤️ ' + ctx.fmt(Math.max(0, Math.ceil(b.hp))) + ' / ' + ctx.fmt(b.maxHp) + ' HP';
+      els.hpText.textContent = '❤️ ' + fmtHp(b.hp) + ' / ' + fmtHp(b.maxHp) + ' HP';
     }
   }
 

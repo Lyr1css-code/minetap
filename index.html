@@ -12,7 +12,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=70">
+<link rel="stylesheet" href="style.css?v=71">
 </head>
 <body>
 
@@ -73,7 +73,7 @@
 
     <div class="block-hp-bar" id="blockHpBar">
       <div class="block-hp-fill hp-high" id="blockHpFill"></div>
-      <span class="block-hp-text" id="blockHpText">❤️ 15 / 15 HP</span>
+      <span class="block-hp-text" id="blockHpText">❤️ 15.0 / 15.0 HP</span>
     </div>
 
   </section>
@@ -109,22 +109,6 @@
         <button class="btn btn-neon" id="btnInvite">✈️ Поделиться в Telegram</button>
       </div>
       <button class="btn buy-btn btn-block" id="btnRefreshRefs" style="margin-top:10px">🔄 Проверить рефералов</button>
-    </div>
-
-    <div class="ref-card">
-      <p class="ref-desc">💸 <b>Перевод шахтёру</b> — отправь ресурсы другу по @username</p>
-      <p class="ref-desc fee-note">⚠️ Комиссия шахты/биржи: <b>3%</b> — она сжигается для стабильности будущей биржи</p>
-      <input class="tx-input" id="transferUser" type="text" placeholder="@username" autocomplete="off" autocapitalize="off">
-      <input class="tx-input" id="transferAmount" type="number" placeholder="Сумма" inputmode="numeric" min="1">
-      <button class="btn btn-neon btn-block" id="btnTransfer" style="margin-top:10px">📤 ОТПРАВИТЬ</button>
-    </div>
-
-    <div class="ref-card">
-      <p class="ref-desc">🎁 <b>Чеки</b> — заморозь руду и отправь другу ссылкой. Чек можно активировать несколько раз — сумма спишется как <b>сумма × активации</b>.</p>
-      <input class="tx-input" id="checkAmount" type="number" placeholder="Сумма за 1 активацию" inputmode="numeric" min="1">
-      <input class="tx-input" id="checkUses" type="number" placeholder="Активаций (1–10)" inputmode="numeric" min="1" max="10" value="1" style="margin-top:8px">
-      <button class="btn btn-neon btn-block" id="btnCreateCheck" style="margin-top:10px">🎟️ СОЗДАТЬ ЧЕК</button>
-      <div id="checksList" style="margin-top:10px"></div>
     </div>
 
     <h3 class="sub-title">Твои приглашённые</h3>
@@ -265,9 +249,9 @@
   </div>
 </div>
 
-<script src="mechanics.js?v=70"></script>
-<script src="economy.js?v=70"></script>
-<script src="social.js?v=70"></script>
-<script src="app.js?v=70"></script>
+<script src="mechanics.js?v=71"></script>
+<script src="economy.js?v=71"></script>
+<script src="social.js?v=71"></script>
+<script src="app.js?v=71"></script>
 </body>
 </html>

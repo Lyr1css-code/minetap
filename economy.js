@@ -252,11 +252,15 @@ window.MineTapEconomy = (function () {
       ctx.state.pickaxeTier = 1;
       ctx.state.oreTier = 1;   // руда тоже сбрасывается — откроется заново по балансу
       ctx.state.block = null;
+      ctx.state.boosts = {};   // сброс бустов — авто-удар/мега-буст не должны доедать доход после перерождения
       ctx.state.netherStars = (ctx.state.netherStars || 0) + 1;
+      // Обнуляем очередь неотправленной руды и метки тиков ДО сохранения —
+      // иначе старый пассивный доход доедет в Supabase после сброса
+      if (ctx.resetProgressSync) ctx.resetProgressSync();
       ctx.logLocalTx('prestige', 'Престиж: +' + ctx.state.netherStars + ' ⭐ Звезда Нижнего мира', 0);
       haptic('success');
       ctx.save();
-      if (ctx.dbUpsert) ctx.dbUpsert(); // тиры кирки/руды сразу в БД
+      if (ctx.dbUpsert) { try { await ctx.dbUpsert(); } catch (e) {} } // upgrades={} и balance=0 — сразу в БД
       ctx.renderAll();
       toast('⭐ Перерождение! У вас ' + ctx.state.netherStars + ' ⭐ — доход x' + (1 + 0.5 * ctx.state.netherStars).toFixed(1));
     };

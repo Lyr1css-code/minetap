@@ -1589,6 +1589,18 @@
     }
     histRows = dedupeTxRows(remote.concat(localHistory()));
     histRows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    // Переводы теперь выполняются через бота — прогресс квеста
+    // «переводы» считаем по серверным строкам истории за сегодня
+    try {
+      const qs = ensureQuestsDay();
+      const todayStr = new Date().toDateString();
+      let cnt = 0;
+      for (const t of histRows) {
+        if (normTxType(t) === 'transfer_out' && t.created_at &&
+            new Date(t.created_at).toDateString() === todayStr) cnt++;
+      }
+      if (cnt > (qs.transfers || 0)) { qs.transfers = cnt; save(); }
+    } catch (e) {}
     renderHistory();
   }
 
@@ -1621,241 +1633,6 @@
   }
   function closeHistory() { $('historyModal').classList.add('hidden'); }
 
-  // ---------- Перевод по @username ----------
-  const TRANSFER_FEE = 0.03; // комиссия шахты/биржи 3% — сжигается для стабильности экономики
-  let transferBusy = false;
-  async function sendTransfer() {
-    if (transferBusy) return;
-    // Очищаем ник: trim, убираем лишние @, добавляем @ если нет
-    let username = ($('transferUser').value || '').trim();
-    username = username.replace(/^@+/, '');
-    if (username) username = '@' + username;
-    const amount = Math.floor(Number($('transferAmount').value) || 0);
-    const fee = Math.ceil(amount * TRANSFER_FEE);
-    const total = amount + fee;
-    if (!username || username === '@') { showToast('Введи @username получателя'); return; }
-    if (amount <= 0) { showToast('Сумма должна быть больше 0'); return; }
-    if (total > state.balance) { showToast('Недостаточно ресурсов (с учётом комиссии 3%)'); return; }
-    if (!sb || tgId == null) { showToast('Облако недоступно'); return; }
-
-    transferBusy = true;
-    const btn = $('btnTransfer');
-    btn.disabled = true;
-    try {
-      try { await flushOreDelta(); } catch (e) {}
-      const { data, error } = await sb.rpc('transfer_by_username', {
-        p_from_id: Number(tgId),
-        p_to_username: username.replace(/^@+/, '').trim(),
-        p_amount: amount,
-      });
-      if (error) throw error;
-      // Успех = RPC закоммитил без error. data может быть null/{}/ok:true —
-      // ошибкой считаем только явный отказ: ok:false / success:false / error.
-      const failed = !!(data && (data.ok === false || data.success === false ||
-        (typeof data.error === 'string' && data.error)));
-      if (!failed) {
-        // Мгновенно обновляем баланс отправителя: new_balance из RPC,
-        // иначе локальное списание с комиссией (дельта уйдёт через dbUpsert)
-        try {
-          const nb = data && (typeof data.new_balance === 'number' ? data.new_balance
-            : (typeof data.balance === 'number' ? data.balance : null));
-          if (nb !== null) adoptServerBalance(nb);
-          else state.balance -= total;
-        } catch (e) { console.error('[transfer] balance update', e); }
-        // Вторичные действия — каждое в своём try/catch: сбой логирования
-        // или перерисовки НЕ должен показывать ложную «Ошибку перевода»
-        try { state.quests && ensureQuestsDay(); if (state.quests) state.quests.transfers++; } catch (e) {}
-        try { logLocalTx('transfer_out', 'Перевод ' + username + ' (комиссия 3%)', -total); } catch (e) {}
-        // Уведомление получателю через бота — фоном, не блокируем UI
-        try {
-          fetch(SUPABASE_URL + '/functions/v1/telegram-bot', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'apikey': SUPABASE_ANON_KEY,
-              'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({
-              action: 'notify_transfer',
-              recipient_id: (data && (data.recipient_id || data.to_id)) || null,
-              amount: amount,
-              sender_name: (data && data.sender_name) || playerName,
-            }),
-          }).catch(() => {});
-        } catch (e) {}
-        try { save(); } catch (e) {}
-        try { renderAll(); } catch (e) { console.error('[transfer] renderAll', e); }
-        showToast('✅ Перевод выполнен! Уведомление отправлено игроку');
-        try { $('transferAmount').value = ''; } catch (e) {}
-        try {
-          const hm = $('historyModal');
-          if (hm && !hm.classList.contains('hidden')) loadHistory();
-        } catch (e) {}
-      } else {
-        showToast((data && (data.error || data.message)) || 'Перевод не удался');
-      }
-    } catch (e) {
-      console.error('[transfer] failed', e);
-      showToast('Ошибка перевода: ' + ((e && e.message) || 'нет связи — попробуй позже'));
-    } finally {
-      transferBusy = false;
-      btn.disabled = false;
-    }
-  }
-
-  // ---------- Чеки (заморозка руды по ссылке) ----------
-  function checkShareUrl(code, amount) {
-    const link = 'https://t.me/' + BOT_USERNAME + '?start=' + code;
-    return 'https://t.me/share/url?url=' + encodeURIComponent(link) +
-      '&text=' + encodeURIComponent('🎁 Лови чек на ' + fmt(amount) + ' руды в MineTap!');
-  }
-  // RLS на public.checks запрещает SELECT создателю — список читаем
-  // из локального кэша (код сохраняется при создании), отмена/шеринг
-  // идут через RPC и работают. Серверные строки мёржим, если RLS откроют.
-  const MY_CHECKS_KEY = 'mineTapMyChecks';
-  function myChecksLocal() {
-    try { return JSON.parse(localStorage.getItem(MY_CHECKS_KEY)) || []; } catch (e) { return []; }
-  }
-  function saveMyChecksLocal(list) {
-    try { localStorage.setItem(MY_CHECKS_KEY, JSON.stringify((list || []).slice(0, 20))); } catch (e) {}
-  }
-  function addMyCheckLocal(code, perUse, uses) {
-    if (!code) return;
-    const list = myChecksLocal().filter((c) => c.code !== code);
-    list.unshift({ code: code, per: perUse || 0, uses: uses || 1, created_at: Date.now() });
-    saveMyChecksLocal(list);
-  }
-  function removeMyCheckLocal(code) {
-    saveMyChecksLocal(myChecksLocal().filter((c) => c.code !== code));
-  }
-  async function loadChecks() {
-    const box = $('checksList');
-    if (!box) return;
-    if (!sb || tgId == null) { box.innerHTML = ''; return; }
-    let rows = [];
-    try {
-      const { data, error } = await sb.from('checks')
-        .select('code,status,creator_id,amount_per_use,max_uses,used_count,created_at')
-        .eq('creator_id', tgId).eq('status', 'active')
-        .order('created_at', { ascending: false }).limit(10);
-      if (error) throw error;
-      rows = data || [];
-    } catch (e) {
-      console.warn('[checks] load failed', e);
-    }
-    // Локальный кэш своих чеков — источник истины при закрытом RLS
-    const serverCodes = {};
-    rows.forEach((c) => { serverCodes[c.code] = true; });
-    const localRows = myChecksLocal()
-      .filter((c) => !serverCodes[c.code])
-      .map((c) => ({
-        code: c.code, status: 'active', creator_id: tgId,
-        amount_per_use: c.per || c.amount || 0, max_uses: c.uses || 1, used_count: 0,
-        created_at: c.created_at || Date.now(), _local: true,
-      }));
-    rows = rows.concat(localRows);
-    if (!rows.length) { box.innerHTML = '<p class="ref-desc" style="margin-top:6px">Активных чеков нет</p>'; return; }
-    {
-      box.innerHTML = rows.map((c) => {
-        const per = c.amount_per_use || 0;
-        const left = Math.max(0, (c.max_uses || 1) - (c.used_count || 0));
-        const total = per * Math.max(1, left);
-        return '<div class="check-row">' +
-          '<div class="check-info"><b>🎟️ ' + fmt(total) + '</b>' +
-          ' <span class="check-sub">' + left + ' исп. · код ' + escapeHtml(String(c.code).slice(-6)) + '</span></div>' +
-          '<div class="check-actions">' +
-          '<button class="btn btn-mini" data-check-share="' + escapeHtml(c.code) + '" data-amount="' + total + '">📤 Отправить</button>' +
-          '<button class="btn btn-mini btn-danger" data-check-cancel="' + escapeHtml(c.code) + '">✖ Отменить</button>' +
-          '</div></div>';
-      }).join('');
-      box.querySelectorAll('[data-check-share]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const url = checkShareUrl(b.dataset.checkShare, Number(b.dataset.amount) || 0);
-          if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank');
-        });
-      });
-      box.querySelectorAll('[data-check-cancel]').forEach((b) => {
-        b.addEventListener('click', () => cancelCheck(b.dataset.checkCancel, b));
-      });
-    }
-  }
-  let checkBusy = false;
-  async function createCheck() {
-    if (checkBusy || !sb || tgId == null) return;
-    const amount = Math.floor(Number($('checkAmount').value) || 0); // сумма за 1 активацию
-    const uses = Math.min(10, Math.max(1, Math.floor(Number($('checkUses') && $('checkUses').value) || 1)));
-    const total = amount * uses;
-    if (amount <= 0) { showToast('Введи сумму за активацию'); return; }
-    if (total > state.balance) { showToast('Недостаточно руды: нужно ' + fmt(total) + ' (' + fmt(amount) + ' × ' + uses + ')'); return; }
-    checkBusy = true;
-    const btn = $('btnCreateCheck');
-    btn.disabled = true;
-    try {
-      try { await flushOreDelta(); } catch (e) {}
-      const { data, error } = await sb.rpc('create_check', {
-        p_amount: amount,
-        p_creator_id: Number(tgId),
-        p_uses: uses,
-      });
-      if (error) throw error;
-      // Успех = нет error и нет явного отказа (ok:false/success:false/error).
-      // null/{} — RPC без return всё равно коммитит чек.
-      const failed = !!(data && (data.ok === false || data.success === false ||
-        (typeof data.error === 'string' && data.error)));
-      if (!failed) {
-        try {
-          const nb = data && (typeof data.new_balance === 'number' ? data.new_balance
-            : (typeof data.balance === 'number' ? data.balance : null));
-          if (nb !== null) adoptServerBalance(nb);
-          else state.balance -= total; // локальное списание amount×uses
-        } catch (e) { console.error('[check] balance', e); }
-        try { logLocalTx('check_create', 'Создан чек на ' + fmt(total) + ' (' + fmt(amount) + ' × ' + uses + ')', -total); } catch (e) {}
-        try { addMyCheckLocal(data && data.code, data && (data.amount || amount), data && (data.uses || uses)); } catch (e) {}
-        try { save(); } catch (e) {}
-        try { const inp = $('checkAmount'); if (inp) inp.value = ''; } catch (e) {}
-        try { renderHeader(); } catch (e) {}
-        showToast('🎟️ Чек создан! Отправь его другу');
-        try { loadChecks(); } catch (e) {}
-      } else {
-        showToast((data && (data.error || data.message)) || 'Не удалось создать чек');
-      }
-    } catch (e) {
-      console.error('[check] create failed', e);
-      showToast('Ошибка создания чека: ' + ((e && e.message) || 'нет связи'));
-    } finally {
-      checkBusy = false;
-      btn.disabled = false;
-    }
-  }
-  async function cancelCheck(code, btn) {
-    if (!sb || tgId == null || !code) return;
-    if (btn) btn.disabled = true;
-    try {
-      const { data, error } = await sb.rpc('cancel_check', {
-        p_code: code,
-        p_user_id: Number(tgId),
-      });
-      if (error) throw error;
-      const failed = !!(data && (data.ok === false || data.success === false ||
-        (typeof data.error === 'string' && data.error)));
-      if (!failed) {
-        try {
-          if (data && typeof data.new_balance === 'number') adoptServerBalance(data.new_balance);
-          removeMyCheckLocal(code);
-          save();
-          renderHeader();
-        } catch (e) {}
-        showToast('🎟️ Чек отменён — руда возвращена');
-        try { loadChecks(); } catch (e) {}
-      } else {
-        showToast((data && (data.error || data.message)) || 'Не удалось отменить чек');
-      }
-    } catch (e) {
-      console.error('[check] cancel failed', e);
-      showToast('Ошибка отмены чека: ' + ((e && e.message) || 'нет связи'));
-      if (btn) btn.disabled = false;
-    }
-  }
   // Активация чека по deep-link: start_param вида chk_xxxx
   async function claimCheckFromStart() {
     const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
@@ -1886,14 +1663,6 @@
       console.warn('[check] claim failed', e);
     }
   }
-  function setupChecks() {
-    const btn = $('btnCreateCheck');
-    if (btn) btn.addEventListener('click', createCheck);
-    const inp = $('checkAmount');
-    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') createCheck(); });
-    loadChecks();
-  }
-
   function setupHistory() {
     $('navHistory').addEventListener('click', () => {
       openHistory();
@@ -1912,7 +1681,6 @@
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
       });
     });
-    $('btnTransfer').addEventListener('click', sendTransfer);
   }
 
   // ---------- Subscription gate ----------
@@ -2065,6 +1833,16 @@
     requestAnimationFrame(gameLoop);
   }
 
+  // Жёсткий сброс прогресс-буферов (перерождение): обнуляем очередь
+  // неотправленной руды и метки тиков ДО пересчёта дохода — иначе после
+  // сброса апгрейдов в Supabase мог бы доехать старый DPS/старая дельта.
+  function resetProgressSync() {
+    pendingOreDelta = 0;
+    lastTick = Date.now();
+    lastSave = Date.now();
+    state.lastSeen = Date.now();
+  }
+
   // При возврате во вкладку подтягиваем актуальный баланс из Supabase —
   // серверные начисления (переводы, чеки, рефералка) важнее локального кэша.
   // adoptServerBalance сохраняет несинхронизированную дельту поверх.
@@ -2136,7 +1914,7 @@
     renderUpgrades, renderTasks, renderFriends,
     logLocalTx, logRemoteTx, escapeHtml, todayKey, dailyInfo,
     upgradeLevel, upgradeCost, passivePerSec, passivePerHour, manualReward, starMult,
-    tapPower,
+    tapPower, resetProgressSync,
     onBlockBroken, ensureQuestsDay, refreshReferrals,
     sb, get tgId() { return tgId; }, playerName,
     SUPABASE_URL, SUPABASE_ANON_KEY, BOT_USERNAME,
@@ -2151,7 +1929,6 @@
   setupSound();
   setupGate();
   setupHistory();
-  setupChecks();
 
   // Инициализация модулей v16 (подключены в index.html перед app.js)
   try {
