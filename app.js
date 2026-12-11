@@ -72,27 +72,29 @@
   // Ребаланс v61: рост цены ~x2 за уровень (первые уровни дешёвые,
   // с 5–7 уровня цена уходит в гору), потолки 15–20, пассивные рейты
   // снижены — активные тапы остаются выгоднее АФК-фарма.
+  // Ранний ребаланс v77: стартовые улучшения дешевле (~-40%), а цена
+  // первых 3 уровней растёт мягко (x1.14) — дальше работает def.growth.
   const UPGRADES = [
-    { id: 'sharpness', icon: 'diamond_pickaxe', title: 'Острота кирки', baseCost: 300, growth: 2.0, max: 20, kind: 'sharp' },
-    { id: 'wagon', icon: 'chest_minecart', title: 'Вагонетка', baseCost: 1200, growth: 1.95, max: 20, kind: 'rate', rate: 0.8 },
+    { id: 'sharpness', icon: 'diamond_pickaxe', title: 'Острота кирки', baseCost: 180, growth: 2.0, max: 20, kind: 'sharp' },
+    { id: 'wagon', icon: 'chest_minecart', title: 'Вагонетка', baseCost: 750, growth: 1.95, max: 20, kind: 'rate', rate: 0.8 },
     { id: 'steam', icon: 'anvil', title: 'Паровой бур', baseCost: 18000, growth: 2.0, max: 20, kind: 'rate', rate: 12 },
     { id: 'redstone', icon: 'iron_chestplate', title: 'Редстоун-завод', baseCost: 220000, growth: 2.05, max: 15, kind: 'rate', rate: 180 },
     { id: 'beacon', icon: 'beacon', title: 'Маяк', baseCost: 2500000, growth: 2.1, max: 15, kind: 'rate', rate: 2500, manual: true },
   ];
 
   // Цены кирок по тирам (руда). Тир 1 — стартовая деревянная.
-  const PICKAXE_COSTS = { 2: 2000, 3: 15000, 4: 120000, 5: 1000000, 6: 8000000 };
+  const PICKAXE_COSTS = { 2: 1250, 3: 15000, 4: 120000, 5: 1000000, 6: 8000000 };
   // Урон кирки по тиру — независим от руды
   const PICKAXE_DMG = { 1: 1, 2: 4, 3: 15, 4: 55, 5: 210, 6: 800 };
   const PICKAXE_NAMES = { 1: 'Деревянная', 2: 'Каменная', 3: 'Железная', 4: 'Золотая', 5: 'Алмазная', 6: 'Незеритовая' };
 
   // ---------- Лиги руды (хардкорный ребаланс: порог баланса + тир кирки) ----------
   const LEAGUES = [
-    { min: 0,         name: 'Угольная лига',    short: 'Уголь',     ore: 'assets/ores/coal_ore.png',           item: 'assets/items/coal.png',            mined: 'Добыто угля',     click: 'Уголь за блок',     sec: 'Угля в сек.',     pickTier: 1, pickName: 'Деревянная',  pickDmg: 1,   pickMult: 1.0, blockHp: 15,    blockReward: 3,     px: ['#2b2b2b', '#4a4a4a', '#8a8a8a', '#1a1a1a', '#6e6e6e', '#c8c8c8'] },
-    { min: 1500,      name: 'Медная лига',      short: 'Медь',      ore: 'assets/ores/copper_ore.png',         item: 'assets/items/copper_ingot.png',    mined: 'Добыто меди',     click: 'Медь за блок',     sec: 'Меди в сек.',     pickTier: 2, pickName: 'Каменная',    pickDmg: 4,   pickMult: 1.15, blockHp: 36,    blockReward: 5,     px: ['#c87533', '#e8955a', '#f0b080', '#8a4a1f', '#6e3a18', '#d08040'] },
-    { min: 12000,     name: 'Железная лига',    short: 'Железо',    ore: 'assets/ores/iron_ore.png',           item: 'assets/items/iron_ingot.png',      mined: 'Добыто железа',   click: 'Железо за блок',   sec: 'Железа в сек.',   pickTier: 3, pickName: 'Железная',    pickDmg: 15,  pickMult: 1.3, blockHp: 86,    blockReward: 9,     px: ['#d8d8d8', '#f0f0f0', '#a0a0a0', '#787878', '#c0c0c0', '#909090'] },
-    { min: 85000,     name: 'Золотая лига',     short: 'Золото',    ore: 'assets/ores/gold_ore.png',           item: 'assets/items/gold_ingot.png',      mined: 'Добыто золота',   click: 'Золото за блок',   sec: 'Золота в сек.',   pickTier: 4, pickName: 'Золотая',     pickDmg: 55,  pickMult: 1.5, blockHp: 206,   blockReward: 15,    px: ['#ffd166', '#ffe9a8', '#d4a017', '#a8740f', '#b8860b', '#8a5a1f'] },
-    { min: 600000,    name: 'Алмазная лига',    short: 'Алмаз',     ore: 'assets/ores/diamond_ore.png',        item: 'assets/items/diamond.png',         mined: 'Добыто алмазов',  click: 'Алмазы за блок',   sec: 'Алмазов в сек.',  pickTier: 5, pickName: 'Алмазная',    pickDmg: 210, pickMult: 1.7, blockHp: 494,   blockReward: 26,    px: ['#00ffff', '#3ce6e6', '#bffbff', '#1899a3', '#0e666d', '#7df9ff'] },
+    { min: 0,         name: 'Угольная лига',    short: 'Уголь',     ore: 'assets/ores/coal_ore.png',           item: 'assets/items/coal.png',            mined: 'Добыто угля',     click: 'Уголь за блок',     sec: 'Угля в сек.',     pickTier: 1, pickName: 'Деревянная',  pickDmg: 1,   pickMult: 1.0, blockHp: 14,    blockReward: 4,     px: ['#2b2b2b', '#4a4a4a', '#8a8a8a', '#1a1a1a', '#6e6e6e', '#c8c8c8'] },
+    { min: 1500,      name: 'Медная лига',      short: 'Медь',      ore: 'assets/ores/copper_ore.png',         item: 'assets/items/copper_ingot.png',    mined: 'Добыто меди',     click: 'Медь за блок',     sec: 'Меди в сек.',     pickTier: 2, pickName: 'Каменная',    pickDmg: 4,   pickMult: 1.15, blockHp: 33,   blockReward: 7,     px: ['#c87533', '#e8955a', '#f0b080', '#8a4a1f', '#6e3a18', '#d08040'] },
+    { min: 12000,     name: 'Железная лига',    short: 'Железо',    ore: 'assets/ores/iron_ore.png',           item: 'assets/items/iron_ingot.png',      mined: 'Добыто железа',   click: 'Железо за блок',   sec: 'Железа в сек.',   pickTier: 3, pickName: 'Железная',    pickDmg: 15,  pickMult: 1.3, blockHp: 78,    blockReward: 12,    px: ['#d8d8d8', '#f0f0f0', '#a0a0a0', '#787878', '#c0c0c0', '#909090'] },
+    { min: 85000,     name: 'Золотая лига',     short: 'Золото',    ore: 'assets/ores/gold_ore.png',           item: 'assets/items/gold_ingot.png',      mined: 'Добыто золота',   click: 'Золото за блок',   sec: 'Золота в сек.',   pickTier: 4, pickName: 'Золотая',     pickDmg: 55,  pickMult: 1.5, blockHp: 185,   blockReward: 20,    px: ['#ffd166', '#ffe9a8', '#d4a017', '#a8740f', '#b8860b', '#8a5a1f'] },
+    { min: 600000,    name: 'Алмазная лига',    short: 'Алмаз',     ore: 'assets/ores/diamond_ore.png',        item: 'assets/items/diamond.png',         mined: 'Добыто алмазов',  click: 'Алмазы за блок',   sec: 'Алмазов в сек.',  pickTier: 5, pickName: 'Алмазная',    pickDmg: 210, pickMult: 1.7, blockHp: 445,   blockReward: 34,    px: ['#00ffff', '#3ce6e6', '#bffbff', '#1899a3', '#0e666d', '#7df9ff'] },
     { min: 4000000,   name: 'Незеритовая лига', short: 'Незерит',   ore: 'assets/ores/ancient_debris.png',     item: 'assets/items/netherite_ingot.png', mined: 'Добыто незерита', click: 'Незерит за блок',  sec: 'Незерита в сек.',  pickTier: 6, pickName: 'Незеритовая', pickDmg: 800, pickMult: 2.0, blockHp: 1186,  blockReward: 44,    px: ['#3a3f4a', '#585e6e', '#22262e', '#7a8296', '#1a1d24', '#4a5160'] },
   ];
 
@@ -401,7 +403,13 @@
 
   function upgradeLevel(id) { return state.upgrades[id] || 0; }
   function upgradeCost(def) {
-    return Math.floor(def.baseCost * Math.pow(def.growth, upgradeLevel(def.id)));
+    const lvl = upgradeLevel(def.id);
+    // Первые 3 уровня любого улучшения растут мягко (x1.14 вместо x2+),
+    // с 4-го уровня включительно — обычный def.growth. Формула непрерывна:
+    // lvl3 -> base*1.14^3, lvl4 -> base*1.14^3*growth и т.д.
+    const early = Math.min(lvl, 3);
+    const late = Math.max(0, lvl - 3);
+    return Math.floor(def.baseCost * Math.pow(1.14, early) * Math.pow(def.growth, late));
   }
 
   // Активные бусты (unix ms дедлайны); читается mechanics.js и пассивным доходом
