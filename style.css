@@ -758,6 +758,7 @@ body::before {
 }
 .tx-amount.pos { color: #5dff8f; }
 .tx-amount.neg { color: #ff6b6b; }
+.tx-amount.prize { color: var(--gold, #ffd166); text-align: right; max-width: 42%; }
 
 /* ===== Перевод ===== */
 .tx-input {

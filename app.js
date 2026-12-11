@@ -1588,6 +1588,12 @@
       } catch (e) { console.error('[supabase] history failed', e); }
     }
     histRows = dedupeTxRows(remote.concat(localHistory()));
+    // Дублирующая тех.строка при отмене чека («Чек отменён, руда возвращена»)
+    // — настоящая запись «Возврат за отмену чека +N» приходит с сервера
+    histRows = histRows.filter((t) => {
+      const title = normTxTitle(t);
+      return !(title.indexOf('чек отмен') !== -1 && title.indexOf('возврат') === -1);
+    });
     histRows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     // Переводы теперь выполняются через бота — прогресс квеста
     // «переводы» считаем по серверным строкам истории за сегодня
@@ -1602,6 +1608,16 @@
       if (cnt > (qs.transfers || 0)) { qs.transfers = cnt; save(); }
     } catch (e) {}
     renderHistory();
+  }
+
+  // Для призов сундуков/рулетки (amount = 0) в правой колонке показываем
+  // название выпавшего предмета без знака «+» — вместо пустого места/+0
+  function prizeAmountHtml(t) {
+    const type = String(t.type || '');
+    if (type !== 'crate' && type !== 'roulette') return '';
+    const prize = txTitle(t).replace(/^(сундук|рулетка)\s*:\s*/i, '');
+    if (!prize) return '';
+    return '<span class="tx-amount prize">' + escapeHtml(prize) + '</span>';
   }
 
   function renderHistory() {
@@ -1622,7 +1638,9 @@
           '<div class="tx-title">' + escapeHtml(txTitle(t)) + '</div>' +
           '<div class="tx-date">' + fmtTxDate(t.created_at) + '</div>' +
         '</div>' +
-        (amt !== 0 ? '<span class="tx-amount ' + (amt > 0 ? 'pos' : 'neg') + '">' + (amt > 0 ? '+' : '') + fmt(amt) + '</span>' : '');
+        (amt !== 0
+          ? '<span class="tx-amount ' + (amt > 0 ? 'pos' : 'neg') + '">' + (amt > 0 ? '+' : '') + fmt(amt) + '</span>'
+          : prizeAmountHtml(t));
       list.appendChild(row);
     }
   }
