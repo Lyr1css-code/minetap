@@ -202,20 +202,20 @@
     state.balance = newBal + pending;
   }
 
-  // Списание руды — оптимистичное: локальный баланс уменьшается мгновенно,
-  // покупка не ждёт сервер. Серверная часть (flush ore + spend_balance RPC)
-  // уходит в фон; при отказе сервера баланс откатывается.
-  async function spendBalance(amount, title) {
+  // Списание руды: по умолчанию оптимистичное (для быстрых апгрейдов),
+  // а при opts.strict === true (сундуки) сначала ждёт подтверждения сервера,
+  // чтобы при рассинхроне баланса не открывать бесплатный сундук.
+  async function spendBalance(amount, title, opts) {
+    const strict = !!(opts && opts.strict);
     amount = Math.floor(Number(amount) || 0);
     if (amount <= 0) return { ok: false, error: 'bad amount' };
-    // Проверка по актуальному числовому локальному балансу
     if (Math.floor(state.balance) < amount) {
       return { ok: false, error: 'Недостаточно ресурсов', new_balance: state.balance };
     }
     state.balance -= amount;
-    logLocalTx('upgrade', title || 'Покупка', -amount);
 
     if (!sb || tgId == null || spendRpcMissing) {
+      logLocalTx('upgrade', title || 'Покупка', -amount);
       return { ok: true, new_balance: state.balance, local: true };
     }
 
@@ -229,25 +229,19 @@
           if (error.code === 'PGRST202' || /could not find|function/i.test(error.message || '')) {
             spendRpcMissing = true;
           }
-          return; // сетевая ошибка — дельта списания уйдёт через dbUpsert
+          if (!strict) logLocalTx('upgrade', title || 'Покупка', -amount);
+          return { ok: true, new_balance: state.balance };
         }
-        // Успех = нет error и нет явного отказа. data=null/{} тоже успех —
-        // RPC без return всё равно коммитит списание. Раньше data.ok===true
-        // был обязателен: «молчаливый» успех откатывал покупку локально.
         const rejected = !!(data && (data.ok === false || data.success === false ||
           (typeof data.error === 'string' && data.error)));
         if (!rejected) {
-          // Сервер подтвердил списание: new_balance — новая серверная правда.
-          // Если RPC не вернул баланс — читаем свежий из players (он уже после
-          // списания). Наше локальное списание «гасится» добавлением amount
-          // к pending-дельте, иначе adoptServerBalance-математика вычтет дважды.
           let nb = data && typeof data.new_balance === 'number' ? data.new_balance : null;
           if (nb === null) {
             try {
               const { data: pd } = await sb.from('players').select('balance')
                 .eq('tg_id', tgId).maybeSingle();
               if (pd && typeof pd.balance === 'number') nb = pd.balance;
-            } catch (e) { /* сети нет — разрулит dbUpsert-дельта */ }
+            } catch (e) {}
           }
           if (nb !== null) {
             const pending = state.balance - serverBalance + amount;
@@ -256,23 +250,36 @@
             save();
             renderHeader();
           }
-          return;
+          if (strict) logLocalTx('upgrade', title || 'Покупка', -amount);
+          return { ok: true, new_balance: state.balance };
         }
-        // Сервер отклонил списание — откатываем локальное списание
+        // Сервер отклонил списание — откатываем локальный баланс
         state.balance += amount;
         save();
         renderAll();
-        showToast((data && data.error) || 'Покупка отклонена сервером');
-      } catch (e) { /* сеть недоступна — dbUpsert синхронизирует дельту */ }
+        const errMsg = (data && data.error) || 'Недостаточно руды на сервере';
+        if (!strict) showToast(errMsg);
+        return { ok: false, error: errMsg };
+      } catch (e) {
+        if (!strict) logLocalTx('upgrade', title || 'Покупка', -amount);
+        return { ok: true, new_balance: state.balance };
+      }
     })();
+
     pendingSpends.add(job);
     job.finally(() => pendingSpends.delete(job)).catch(() => {});
+
+    if (strict) {
+      return await job;
+    }
+
+    logLocalTx('upgrade', title || 'Покупка', -amount);
     return { ok: true, new_balance: state.balance };
   }
 
   function pendingDelta() { return state.balance - serverBalance; }
 
-  // Дожидается завершения текущей отправки и сливает всю накопленную дельту.
+  // Дожидается завершения текущей отправки и сливает всю накопную дельту.
   // При сетевой ошибке возвращает дельту обратно в очередь — руда не теряется.
   async function flushOreDelta() {
     if (!sb || tgId == null || syncOreMissing) return;
@@ -1102,7 +1109,7 @@
     if (def.kind === 'sharp') return 'Урон кирки: +20% за уровень (сейчас x' + (1 + 0.2 * lvl).toFixed(1) + ')';
     if (def.kind === 'rate') {
       let d = '+' + def.rate + ' руды/сек';
-      if (def.manual) d += ' и +15% ручной добычи';
+      if (def.manual) d += ' и +8% ручной добычи';
       return d + ' (ур. ' + lvl + ')';
     }
     if (def.kind === 'energy') return '';
@@ -1819,7 +1826,7 @@
     if (gain < 1) { state.lastSeen = Date.now(); return; }
 
     offlineGain = gain;
-    const mins = Math.floor(elapsed / 60);
+    const mins = Math.max(1, Math.round(elapsed / 60));
     $('offlineAmount').innerHTML = '+' + fmt(gain) + ' ' + curItem();
     $('offlineTime').textContent = 'За ' + (mins >= 60 ? Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин' : mins + ' мин');
     const dbl = $('btnOfflineDouble');
