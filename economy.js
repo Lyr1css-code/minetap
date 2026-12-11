@@ -1,7 +1,7 @@
 /* ===== MineTap Economy: зачарования, престиж, квесты, рынок, рулетка =====
- * Подключается в index.html ПЕРЕД app.js. app.js вызывает
- * MineTapEconomy.init(ctx), renderUpgradesExtra(list), renderQuests(list),
- * renderMarket(). ctx = window.MineTap.
+- Подключается в index.html ПЕРЕД app.js. app.js вызывает
+- MineTapEconomy.init(ctx), renderUpgradesExtra(list), renderQuests(list),
+- renderMarket(). ctx = window.MineTap.
  */
 window.MineTapEconomy = (function () {
   'use strict';
@@ -580,7 +580,7 @@ window.MineTapEconomy = (function () {
     crateBusy = true;
     if (btn) btn.disabled = true;
     try {
-      const res = await ctx.spendBalance(crate.cost, 'Открытие: ' + crate.name);
+      const res = await ctx.spendBalance(crate.cost, 'Открытие: ' + crate.name, { strict: true });
       if (!res.ok) { toast(res.error === 'Недостаточно ресурсов' ? 'Недостаточно руды!' : (res.error || 'Не удалось открыть')); return; }
       const reward = rollCrate(crate.id);
       // Сцена открытия ~3.3с; награда начисляется в момент выпадения (onReveal)
