@@ -137,7 +137,7 @@
     },
     {
       id: 'repost', icon: '🔁', title: 'Расскажи друзьям',
-      desc: 'Поделись игрой в своём голосовом чате',
+      desc: 'Поделись игрой в своём чате',
       reward: 350, link: 'https://t.me/share/url?url=' + encodeURIComponent('https://t.me/MineTapApp_bot'),
       type: 'share'
     },
